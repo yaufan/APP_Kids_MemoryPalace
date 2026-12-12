@@ -1,0 +1,42 @@
+name: memory_palace
+description: "記憶小宮殿：2 歲半～6 歲在好玩的房子裡練記東西放在哪裡。"
+publish_to: 'none'
+
+# The version (also in lib/app/version.dart and CHANGELOG.md; test/version_test.dart checks they agree).
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.7
+
+dependencies:
+  audioplayers: ^6.8.1
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_riverpod: ^3.4.3
+  flutter_svg: ^2.3.0
+  flutter_tts: ^4.2.5
+  go_router: ^18.1.1
+  path: ^1.9.1
+  path_provider: ^2.1.6
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/sounds/
+    - assets/art/box/
+    - assets/art/balloon/
+    - assets/art/stitch/
+    - assets/art/things/
+    - assets/art/squirrel/
+    - assets/art/ui/
+  fonts:
+    - family: Huninn
+      fonts:
+        - asset: assets/fonts/jf-openhuninn-2.1.ttf
