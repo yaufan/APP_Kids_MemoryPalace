@@ -1,7 +1,7 @@
-"""Design-stage sketches for the memory-palace app (記憶宮殿 / method of loci for ages 3-6; working name 記憶小宮殿).
+"""Design-stage sketches for the memory-palace app (記憶宮殿 / method of loci for ages 2½-6).
 
     python3 make_mockups.py          # writes docs/mockups/*.png (needs Node.js + Playwright's Chromium)
-    python3 make_mockups.py 3        # only one page: 0 = style page, 1..10 = a screen, c = contact sheet
+    python3 make_mockups.py 3        # only one page: 0 = first style page, k = cute style page, 1..10 = a screen, c = contact sheet
 
 Every picture is drawn here as SVG by code: no outside pictures, no emoji. Words use the font jf open 粉圓 2.1,
 taken from a sibling app's checkout. render.js turns each page into a PNG with Playwright's Chromium at 390x844,
@@ -9,7 +9,10 @@ device scale 2.
 
     0_畫風選擇.png     the same room corner (a shoe cabinet with a banana asleep inside, a sock on the sofa, a lamp,
                        the guide squirrel) in three styles: A 紙箱屋風 (recommended), B 鐵皮玩具風, C 糖霜餅乾風.
-                       Screens 1-10 are drawn in A.
+                       The user wanted something cuter and picked none of them.
+    0_畫風選擇_可愛.png second round, all cute (round shapes, pastel paint, big eyes, faces and blush on the furniture):
+                       A 圓圓紙箱屋 (recommended), B 氣球屋 (balloon), C 刺繡布章 (embroidered patch).
+                       Screens 1-10 are drawn in the cute A (CUTE = True, STYLE = "box").
     1_地圖.png         home: six palaces on a map, the guide 松果 (a red-bellied squirrel)
     2_藏東西.png       the squirrel hides three things in the living room, each with a silly picture
     3_關燈了.png       the doors close and the light dims: 「襪子在哪裡？」 tap the place
@@ -29,6 +32,10 @@ the shape moved 3 px down is the cut edge, with the flutes drawn as short vertic
 painted face is matte with two or three lighter brush patches clipped in; brown tape strips hold things together.
 「鐵皮玩具風」 (tin): a printed tin toy. The face is a bright gradient with a sharp white glint band; a dark rolled
 edge, a light inner edge, rivets on the bigger pieces and a faint printed dot pattern clipped inside.
+「氣球屋」 (balloon): an opaque puffy gradient, a long curved white shine and a dot of light clipped in, faint
+twist creases on wide pieces, a thin same-colour edge.
+「刺繡布章」 (stitch): flat colour with fine diagonal satin-stitch threads clipped in (one path), a thick wrapped
+edge with a light dashed stitch on top of it.
 「糖霜餅乾風」 (cookie): each piece is an iced biscuit. The biscuit is the shape stroked wide in baked brown
 underneath; the icing is the shape in a pastel colour with a glossy highlight clipped in and a piped edge.
 """
@@ -77,7 +84,9 @@ GREY = "#D9D2C8"
 DARK = "#3A2C26"
 COOKIE = "#D9A25E"
 PAPER = {"box": "#F6ECDA", "tin": "#EEF1F4", "cookie": "#FBEFE2"}
-STYLE = "box"        # A 紙箱屋風 (recommended). The other two candidates: "tin" (B) and "cookie" (C)
+STYLE = "box"        # first round: A 紙箱屋風, B "tin" 鐵皮玩具風, C "cookie" 糖霜餅乾風 (the user picked none: wants cute)
+CUTE = False         # second round (可愛): rounder corners, pastel paint, big eyes, faces and blush on the furniture
+PAPER.update({"balloon": "#FCEBF0", "stitch": "#F2EADC"})
 
 
 # ---------------------------------------------------------------- defs registry and small maths
@@ -145,7 +154,9 @@ def poly(pts):
     return Sh("M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in pts) + "Z", (min(xs), min(ys), max(xs), max(ys)))
 
 
-def rr(x, y, w, h, r=6):
+def rr(x, y, w, h, r=6, exact=False):
+    if CUTE and not exact:
+        r = max(r, min(w, h) * .3)
     r = max(0.1, min(r, w / 2, h / 2))
     d = (f"M{x + r:.1f},{y:.1f} h{w - 2 * r:.1f} a{r},{r} 0 0 1 {r},{r} v{h - 2 * r:.1f} a{r},{r} 0 0 1 {-r},{r} "
          f"h{-(w - 2 * r):.1f} a{r},{r} 0 0 1 {-r},{-r} v{-(h - 2 * r):.1f} a{r},{r} 0 0 1 {r},{-r}Z")
@@ -266,8 +277,63 @@ def cookie_piece(sh, col, shade=1, thick=True, extra=""):
     return "".join(o)
 
 
+def balloon_piece(sh, col, shade=1, thick=True, extra=""):
+    """氣球屋: blown-up latex balloons: opaque and puffy, a long curved shine, a small dot of light, twist creases."""
+    x0, y0, x1, y1 = sh.b
+    w, h = max(1, x1 - x0), max(1, y1 - y0)
+    k = _clip(sh)
+    o = []
+    if shade:
+        o.append(f'<path d="{sh.d}" fill="#7A3A5A" opacity=".13" transform="translate(1.5 {3 + 2 * shade})"{extra}/>')
+    o.append(f'<path d="{sh.d}" fill="{lg([(0, lighter(col, .28)), (.55, col), (1, darker(col, .16))], 0, 0, .35, 1)}"{extra}/>')
+    g = [f'<g clip-path="url(#{k})"{extra}>']
+    if w > 60 and h > 20:
+        for i in range(1, int(w / 46) + 1):
+            cx = x0 + i * w / (int(w / 46) + 1)
+            g.append(f'<path d="M{cx:.1f},{y0 - 2:.1f} q-3,{h / 2:.1f} 0,{h + 4:.1f}" stroke="{darker(col, .22)}" stroke-width="1.6" fill="none" opacity=".45"/>')
+    sx, sy = x0 + w * .2, y0 + h * .22
+    g.append(f'<path d="M{sx:.1f},{sy + h * .32:.1f} Q{sx:.1f},{sy:.1f} {sx + w * .3:.1f},{sy - h * .04:.1f}" stroke="#FFFFFF" stroke-width="{max(1.6, min(w, h) * .09):.1f}" fill="none" stroke-linecap="round" opacity=".75"/>')
+    g.append(f'<circle cx="{sx + w * .42:.1f}" cy="{sy - h * .02:.1f}" r="{max(.8, min(w, h) * .035):.1f}" fill="#FFFFFF" opacity=".8"/></g>')
+    o.append("".join(g))
+    o.append(f'<path d="{sh.d}" fill="none" stroke="{darker(col, .2)}" stroke-width="1.2" stroke-opacity=".6" stroke-linejoin="round"{extra}/>')
+    return "".join(o)
+
+
+def stitch_piece(sh, col, shade=1, thick=True, extra=""):
+    """刺繡布章: an embroidered patch: satin stitches as fine parallel threads, a thick wrapped (merrowed) edge."""
+    x0, y0, x1, y1 = sh.b
+    w, h = max(1, x1 - x0), max(1, y1 - y0)
+    k = _clip(sh)
+    o = []
+    if shade:
+        o.append(f'<path d="{sh.d}" fill="#5A4A3A" opacity=".14" stroke="#5A4A3A" stroke-opacity=".14" stroke-width="4" transform="translate(1.5 {2.5 + 1.5 * shade})"{extra}/>')
+    o.append(f'<path d="{sh.d}" fill="{col}"{extra}/>')
+    n = int((w + h) / 2.4) + 2
+    th = "".join(f"M{x0 - h + i * 2.4:.1f},{y1 + 1:.1f}L{x0 + i * 2.4:.1f},{y0 - 1:.1f}" for i in range(n))
+    o.append(f'<g clip-path="url(#{k})"{extra}><path d="{th}" stroke="{lighter(col, .3)}" stroke-width=".9" opacity=".55"/>'
+             f'<path d="{ell(x0 + w * .35, y0 + h * .3, w * .3, h * .18).d}" fill="#FFFFFF" opacity=".16"/></g>')
+    ew = 4.2 if min(w, h) > 16 else 2.6
+    o.append(f'<path d="{sh.d}" fill="none" stroke="{darker(col, .14)}" stroke-width="{ew}" stroke-linejoin="round"{extra}/>')
+    o.append(f'<path d="{sh.d}" fill="none" stroke="{lighter(col, .4)}" stroke-width="{ew}" stroke-dasharray=".9 1.5" stroke-linejoin="round" opacity=".7"{extra}/>')
+    return "".join(o)
+
+
 def piece(sh, col, shade=1, thick=True, extra=""):
-    return {"box": box_piece, "tin": tin_piece, "cookie": cookie_piece}[STYLE](sh, col, shade, thick, extra)
+    if CUTE:
+        col = mixc(col, "#FFFFFF", .22)
+    return {"box": box_piece, "tin": tin_piece, "cookie": cookie_piece, "balloon": balloon_piece, "stitch": stitch_piece}[STYLE](sh, col, shade, thick, extra)
+
+
+def kface(cx, cy, s=1.0, mood="smile"):
+    """A face on a piece of furniture (only in the cute round)."""
+    if not CUTE:
+        return ""
+    r, dx = 4.4 * s, 11 * s
+    o = eye(cx - dx, cy, r) + eye(cx + dx, cy, r)
+    if mood == "sleep":
+        o = sleep_eye(cx - dx, cy, r) + sleep_eye(cx + dx, cy, r)
+    o += smile(cx, cy + 6 * s, 3 * s, mood == "happy")
+    return o + cheeks(cx, cy + 5 * s, dx + 4 * s, 3.2 * s)
 
 
 def flat(sh, col, extra=""):
@@ -303,6 +369,10 @@ def txo(x, y, s, size, color, ol="#FFFFFF", ow=6, anchor="middle"):
 
 # ---------------------------------------------------------------- faces
 def eye(cx, cy, r):
+    if CUTE:
+        r = r * 1.3
+        return (f'<circle cx="{cx}" cy="{cy}" r="{r:.1f}" fill="{DARK}"/><circle cx="{cx + r * .35:.1f}" cy="{cy - r * .38:.1f}" r="{r * .38:.1f}" fill="#FFFFFF"/>'
+                f'<circle cx="{cx - r * .35:.1f}" cy="{cy + r * .4:.1f}" r="{r * .16:.1f}" fill="#FFFFFF"/>')
     return f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{DARK}"/><circle cx="{cx + r * .35:.1f}" cy="{cy - r * .4:.1f}" r="{r * .35:.1f}" fill="#FFFFFF"/>'
 
 
@@ -474,8 +544,9 @@ def door_panel(x, y, w, h, col, state, side="left"):
 
 
 def shoe_cabinet(state="closed", inside=None, col=TEAL):
-    o = [piece(rr(-52, -92, 104, 92, 6), col, shade=2)]
-    o.append(flat(rr(-44, -84, 88, 62, 4), darker(col, .55)))
+    top = -108 if CUTE else -92
+    o = [piece(rr(-52, top, 104, -top, 6), col, shade=2), kface(0, -97, .8)]
+    o.append(flat(rr(-44, -84, 88, 62, 4), darker(col, .32 if CUTE else .55)))
     o.append(f'<rect x="-44" y="-84" width="88" height="62" rx="4" fill="{lg([(0, "#000000"), (1, darker(col, .5))])}" opacity=".25"/>')
     if inside and state == "ajar":
         o.append(f'<path d="M-44,-84 L-16,-84 L-16,-22 L-44,-22Z" fill="{YEL}" opacity=".45"/>')
@@ -489,13 +560,13 @@ def shoe_cabinet(state="closed", inside=None, col=TEAL):
     else:
         o.append(door_panel(-44, -84, 44, 62, col, "open", "left"))
     o.append(piece(rr(-46, -16, 92, 10, 3), darker(col, .08), shade=0))
-    o.append(tape(-30, -97, 30, -6))
+    o.append(tape(-30, -97, 30, -6) if not CUTE else tape(-62, top + 14, 22, -50))
     return "".join(o)
 
 
 def sofa(on=None, col=CORAL):
     o = [piece(rr(-78, -84, 156, 52, 18), col, shade=2)]
-    o.append(piece(rr(-70, -48, 140, 30, 10), lighter(col, .12), shade=0))
+    o.append(piece(rr(-70, -48, 140, 30, 10), lighter(col, .12), shade=0) + kface(36, -36, .75))
     o.append(piece(rr(-86, -60, 24, 52, 10), darker(col, .06), shade=1) + piece(rr(62, -60, 24, 52, 10), darker(col, .06), shade=1))
     o.append(piece(rr(-70, -14, 8, 14, 3), KRAFT_D, shade=0) + piece(rr(62, -14, 8, 14, 3), KRAFT_D, shade=0))
     if on:
@@ -510,7 +581,8 @@ def lamp(on=True):
         o.append(f'<ellipse cx="0" cy="-120" rx="70" ry="60" fill="{rg([(0, "#FFE9A8", .7), (1, "#FFE9A8", 0)])}"/>')
     o.append(piece(ell(0, -4, 20, 5), darker(KRAFT, .1), shade=1))
     o.append(piece(rr(-3, -110, 6, 106, 3), KRAFT_D, shade=0))
-    o.append(piece(poly([(-26, -102), (26, -102), (16, -140), (-16, -140)]), YEL if on else "#C9B78A", shade=1))
+    o.append(piece(smooth([(-28, -102), (28, -102), (18, -142), (-18, -142)]) if CUTE else poly([(-26, -102), (26, -102), (16, -140), (-16, -140)]), YEL if on else "#C9B78A", shade=1))
+    o.append(kface(0, -118, .75, "smile" if on else "sleep"))
     return "".join(o)
 
 
@@ -522,13 +594,13 @@ def plant(behind=None):
         ex, ey = l * math.sin(math.radians(a)), -30 - l * math.cos(math.radians(a))
         o.append(piece(smooth([(0, -30), (ex * .5 - 9, (ey - 30) / 2), (ex, ey), (ex * .5 + 9, (ey - 30) / 2)]), c, shade=0))
     o.append(piece(poly([(-26, -36), (26, -36), (19, 0), (-19, 0)]), ORA, shade=2))
-    o.append(piece(rr(-29, -42, 58, 9, 3), darker(ORA, .08), shade=0))
+    o.append(piece(rr(-29, -42, 58, 9, 3), darker(ORA, .08), shade=0) + kface(0, -20, .75))
     return "".join(o)
 
 
 def tv_stand():
     o = [piece(rr(-58, -40, 116, 40, 5), lighter(BLUE, .25), shade=2)]
-    o.append(piece(rr(-40, -96, 80, 54, 6), "#555B6E", shade=1) + flat(rr(-34, -90, 68, 42, 4), "#8FB7D6"))
+    o.append(piece(rr(-40, -96, 80, 54, 6), "#555B6E", shade=1) + flat(rr(-34, -90, 68, 42, 4), "#8FB7D6") + kface(0, -72, .8))
     o.append(flat(rr(-50, -30, 44, 22, 3), darker(BLUE, .05)) + flat(rr(6, -30, 44, 22, 3), darker(BLUE, .05)))
     return "".join(o)
 
@@ -536,7 +608,7 @@ def tv_stand():
 def fridge(state="closed", inside=None):
     col = "#BFE0E6"
     o = [piece(rr(-40, -176, 80, 176, 10), col, shade=2)]
-    o.append(stroke("M-36,-122 H36", darker(col, .3), 2))
+    o.append(stroke("M-36,-122 H36", darker(col, .3), 2) + kface(0, -150, .9))
     if state != "closed":
         o.append(flat(rr(-34, -116, 68, 108, 5), "#F6FBFC"))
         o.append(stroke("M-34,-80 H34 M-34,-44 H34", "#CFE3E8", 3))
@@ -554,7 +626,7 @@ def rice_cooker():
     o.append(piece(ell(0, -48, 28, 9), lighter(col, .15), shade=0))
     o.append(piece(rr(-6, -62, 12, 10, 4), darker(col, .25), shade=0))
     o.append(piece(rr(-40, -34, 12, 7, 3), darker(col, .2), shade=0) + piece(rr(28, -34, 12, 7, 3), darker(col, .2), shade=0))
-    o.append(piece(rr(-8, -20, 16, 10, 3), "#F6E9D2", shade=0))
+    o.append(kface(0, -26, .8) if CUTE else piece(rr(-8, -20, 16, 10, 3), "#F6E9D2", shade=0))
     return "".join(o)
 
 
@@ -567,7 +639,7 @@ def table(w=120):
 def bed(on=None):
     o = [piece(rr(-98, -92, 20, 92, 6), LILAC, shade=1)]
     o.append(piece(rr(-90, -46, 186, 36, 8), WHITE, shade=2))
-    o.append(piece(rr(-40, -54, 136, 30, 10), lighter(BLUE, .3), shade=0))
+    o.append(piece(rr(-40, -54, 136, 30, 10), lighter(BLUE, .3), shade=0) + kface(40, -40, .75, "sleep"))
     o.append(piece(rr(-82, -66, 44, 22, 10), "#FFFFFF", shade=0))
     if on:
         o.append(place(-60, -72, .85, on))
@@ -576,7 +648,8 @@ def bed(on=None):
 
 
 def wardrobe(state="closed", inside=None, col=GRN):
-    o = [piece(rr(-46, -170, 92, 170, 6), col, shade=2)]
+    top = -190 if CUTE else -170
+    o = [piece(rr(-46, top, 92, -top, 6), col, shade=2), kface(0, -176, .8)]
     o.append(flat(rr(-38, -160, 76, 146, 4), darker(col, .55)))
     if state != "closed":
         o.append(stroke("M-34,-140 H34", "#C9B9A0", 2.5))
@@ -590,7 +663,7 @@ def wardrobe(state="closed", inside=None, col=GRN):
 
 def toy_box():
     o = [piece(rr(-40, -44, 80, 44, 6), YEL, shade=2), piece(rr(-44, -52, 88, 12, 4), ORA, shade=0)]
-    o.append(stroke("M-20,-26 l6,-6 l6,6 M6,-28 h12", WHITE, 3))
+    o.append(kface(0, -22, .75) if CUTE else stroke("M-20,-26 l6,-6 l6,6 M6,-28 h12", WHITE, 3))
     return "".join(o)
 
 
@@ -600,11 +673,11 @@ def room(y0, y1, wall=WALL, floor=FLOOR, x0=14, x1=376, depth=110):
     o = []
     if STYLE == "box":
         o.append(piece(poly([(x0, y0), (x0 + 30, y0 - 22), (x1 - 30, y0 - 22), (x1, y0)]), KRAFT_L, shade=0))
-    o.append(piece(rr(x0, y0, x1 - x0, y1 - y0, 6), KRAFT, shade=2))
+    o.append(piece(rr(x0, y0, x1 - x0, y1 - y0, 16 if CUTE else 6, exact=True), KRAFT, shade=2))
     o.append(flat(poly([(x0 + 8, y0 + 8), (x1 - 8, y0 + 8), (bx1, by0), (bx0, by0)]), darker(wall, .12)))
     o.append(flat(poly([(x0 + 8, y0 + 8), (bx0, by0), (bx0, by1), (x0 + 8, y1 - 8)]), darker(wall, .07)))
     o.append(flat(poly([(x1 - 8, y0 + 8), (bx1, by0), (bx1, by1), (x1 - 8, y1 - 8)]), darker(wall, .1)))
-    o.append(flat(rr(bx0, by0, bx1 - bx0, by1 - by0, 1), wall))
+    o.append(flat(rr(bx0, by0, bx1 - bx0, by1 - by0, 1, exact=True), wall))
     o.append(flat(poly([(bx0, by1), (bx1, by1), (x1 - 8, y1 - 8), (x0 + 8, y1 - 8)]), floor))
     for i in range(1, 5):
         t = i / 5
@@ -869,7 +942,6 @@ def screen_map():
     o.append(lock_chip())
     o.append(round_btn(354, 31, 21, ORA, speaker_icon(352, 31, .95)))
     o.append(tx(195, 76, "記憶小宮殿", 30, INK, extra='stroke="#FFFFFF" stroke-width="7" stroke-linejoin="round" paint-order="stroke"'))
-    o.append(tx(195, 104, "（暫定名稱）", 14, SOFT))
     o.append(place(74, 816, 1.25, squirrel, "talk", wave=True))
     o.append(bubble(150, 708, 222, 74, lines=["我是松果！", "今天去哪裡藏東西？"], size=18, tail="left"))
     return page("".join(o))
@@ -1003,7 +1075,7 @@ def screen_self():
     o.append(stroke("M244,650 Q190,520 100,402", "#B08A3A", 3, dash=(2, 8)))
     o.append(finger(96, 398, -26))
     o.append(place(56, 820, .95, squirrel, "happy"))
-    o.append(bubble(112, 730, 262, 80, lines=["小鴨睡在枕頭上面！", "等一下我會問你喔"], size=17, tail="left"))
+    o.append(bubble(112, 730, 262, 80, lines=["小鴨睡在枕頭上面！", "下次見面我會問你喔"], size=17, tail="left"))
     return page("".join(o))
 
 
@@ -1058,21 +1130,24 @@ def screen_parents():
     o.append(tx(34, 308, "不是分數，也不和別人比", 13, SOFT, "start"))
     o.append(shadow_rect(16, 346, 358, 440, 20, WHITE))
     y = 384
-    o.append(tx(34, y, "難度", 16, INK, "start") + seg(130, y - 25, 226, ["小小 3-4", "中 4-5", "大 5-6"], 1))
+    o.append(tx(34, y, "難度", 16, INK, "start") + seg(150, y - 25, 206, ["小小", "中", "大"], 1))
+    o.append(tx(34, y + 26, "小小 2½～3½ 歲、中 3½～4½ 歲、大 4½～6 歲", 12.5, SOFT, "start"))
+    y += 14
     y += 56
-    o.append(tx(34, y, "每次玩多久", 16, INK, "start") + seg(150, y - 25, 206, ["10 分", "15 分", "20 分"], 1))
-    y += 56
+    o.append(tx(34, y, "每次玩多久", 16, INK, "start") + seg(150, y - 25, 206, ["15 分", "20 分", "30 分"], 2))
+    o.append(tx(34, y + 26, "國健署建議：2 歲以上每天看螢幕不超過 1 小時", 12.5, SOFT, "start"))
+    y += 70
     o.append(tx(34, y, "數量自己慢慢加", 16, INK, "start") + toggle(310, y - 19, True))
     o.append(tx(34, y + 22, "從 2 樣開始，記得輕鬆才多一樣", 12.5, SOFT, "start"))
     y += 66
     o.append(tx(34, y, "好笑的樣子", 16, INK, "start") + toggle(310, y - 19, True))
     o.append(tx(34, y + 22, "香蕉在鞋櫃裡睡覺；關掉就是一般的樣子", 12.5, SOFT, "start"))
-    y += 66
+    y += 62
     o.append(tx(34, y, "左邊、右邊", 16, INK, "start") + toggle(310, y - 19, False))
     o.append(tx(34, y + 22, "只在大難度，預設關掉", 12.5, SOFT, "start"))
-    y += 62
+    y += 58
     o.append(piece(rr(34, y - 24, 322, 48, 16), PINK, shade=1) + tx(195, y + 6, "排「我的家」", 18, "#FFFFFF", extra=f'stroke="{darker(PINK, .45)}" stroke-width="3.5" paint-order="stroke"'))
-    y += 60
+    y += 56
     o.append(piece(rr(34, y - 24, 322, 48, 16), TEAL, shade=1) + tx(195, y + 6, "回真實生活卡（30 張）", 18, "#FFFFFF", extra=f'stroke="{darker(TEAL, .45)}" stroke-width="3.5" paint-order="stroke"'))
     o.append(tx(195, 816, "完整版（一次買斷）只在這裡買", 13, SOFT))
     return page("".join(o), "#F4EFE6")
@@ -1117,16 +1192,23 @@ def screen_myhome():
 # ================================================================ STYLE SHEET: one corner, three ways
 def corner(x, y, w=330, h=250):
     o = [f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="14" fill="{PAPER[STYLE]}"/>']
-    k = _clip(rr(x, y, w, h, 14))
+    k = _clip(rr(x, y, w, h, 14, exact=True))
     o.append(f'<g clip-path="url(#{k})">')
-    o.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h * .6}" fill="{ {"box": WALL, "tin": "#F7E9D6", "cookie": "#F8E3D8"}[STYLE] }"/>')
-    o.append(f'<rect x="{x}" y="{y + h * .6}" width="{w}" height="{h * .4}" fill="{ {"box": FLOOR, "tin": "#D9B68C", "cookie": "#E7C09A"}[STYLE] }"/>')
+    walls = {"box": WALL, "tin": "#F7E9D6", "cookie": "#F8E3D8", "balloon": "#FDEFF4", "stitch": "#EEF2F7"}
+    floors = {"box": FLOOR, "tin": "#D9B68C", "cookie": "#E7C09A", "balloon": "#F6D9C4", "stitch": "#E3D2BC"}
+    if CUTE and STYLE == "box":
+        walls["box"], floors["box"] = "#FBEEDD", "#EBCDA8"
+    o.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h * .6}" fill="{walls[STYLE]}"/>')
+    o.append(f'<rect x="{x}" y="{y + h * .6}" width="{w}" height="{h * .4}" fill="{floors[STYLE]}"/>')
+    if STYLE == "stitch":
+        o.append(stroke(f"M{x + 8},{y + h * .6} H{x + w - 8}", "#C9B79E", 1.6, dash=(4, 3)))
+        o.append(f'<rect x="{x + 6}" y="{y + 6}" width="{w - 12}" height="{h - 12}" rx="10" fill="none" stroke="#C9B79E" stroke-width="1.6" stroke-dasharray="4 3"/>')
     o.append(piece(rr(x + 140, y + 22, 74, 56, 6), lighter(BLUE, .5), shade=0, thick=False) + stroke(f"M{x + 177},{y + 24} V{y + 76} M{x + 142},{y + 50} H{x + 212}", KRAFT_D, 3))
     o.append(place(x + 290, y + 178, .82, lamp, True))
     o.append(place(x + 66, y + 196, 1.12, shoe_cabinet, "open", lambda: banana("sleep")))
     o.append(zzz(x + 86, y + 78, .9))
     o.append(place(x + 186, y + 238, .86, sofa, lambda: sock("happy")))
-    o.append(place(x + 290, y + 246, .7, squirrel, "talk"))
+    o.append(place(x + 292, y + 246, .78 if CUTE else .7, squirrel, "talk"))
     o.append(place(x + 44, y + 226, .9, ball))
     o.append("</g>")
     return "".join(o)
@@ -1158,6 +1240,35 @@ def style_sheet():
         STYLE = "box"
         y += h + 24
     return page("".join(o), "#F7F2EA", W, ph), ph
+
+
+def cute_style_sheet():
+    """Second round: three cute styles on the same corner (the user asked for 可愛 and picked none of A/B/C)."""
+    global STYLE, CUTE
+    ph = 1336
+    o = [f'<rect width="{W}" height="{ph}" fill="#FBF4F1"/>']
+    o.append(tx(195, 54, "可愛的畫風：三選一", 28, INK))
+    o.append(tx(195, 84, "同一個客廳角落：圓圓的、大眼睛、家具也有臉", 15, SOFT))
+    bands = [("A 圓圓紙箱屋", "圓角的紙箱塗粉彩顏料，切口看得到紙箱的", "波浪。門就是紙箱的蓋子，打開關上最自然。", "box"),
+             ("B 氣球屋", "每樣東西都是吹起來的氣球：胖胖的、", "有一道長長的亮光，接的地方有扭過的線。", "balloon"),
+             ("C 刺繡布章", "每樣東西是一枚繡出來的布章：細細的", "絲線、包邊的粗針腳，像縫在小朋友衣服上。", "stitch")]
+    y = 108
+    for title, d1, d2, st in bands:
+        h = 380
+        if st == "box":
+            o.append(f'<rect x="12" y="{y - 4}" width="366" height="{h + 8}" rx="28" fill="#5DB86A"/>')
+            o.append(f'<rect x="16" y="{y}" width="358" height="{h}" rx="24" fill="#FFFFFF"/>')
+            o.append(f'<rect x="262" y="{y - 14}" width="100" height="30" rx="15" fill="#5DB86A"/>' + tx(312, y + 7, "建議這個", 14, "#FFFFFF"))
+        else:
+            o.append(f'<rect x="16" y="{y + 4}" width="358" height="{h}" rx="24" fill="#EEDDE0"/><rect x="16" y="{y}" width="358" height="{h}" rx="24" fill="#FFFFFF"/>')
+        o.append(tx(34, y + 40, title, 22, INK, "start"))
+        o.append(tx(34, y + 68, d1, 13.5, "#6E5C52", "start"))
+        o.append(tx(34, y + 90, d2, 13.5, "#6E5C52", "start"))
+        STYLE, CUTE = st, True
+        o.append(corner(30, y + 110, 330, 250))
+        STYLE, CUTE = "box", False
+        y += h + 24
+    return page("".join(o), "#FBF4F1", W, ph), ph
 
 
 # ================================================================ CONTACT SHEET AND MAIN
@@ -1192,11 +1303,19 @@ def main(only=None):
         html, ph = style_sheet()
         render(html, HERE / "0_畫風選擇.png", W, ph, 2)
         print("0_畫風選擇")
+    if only in (None, "k"):
+        D = Defs()
+        html, ph = cute_style_sheet()
+        render(html, HERE / "0_畫風選擇_可愛.png", W, ph, 2)
+        print("0_畫風選擇_可愛")
+    global CUTE
     for name, make in SCREENS.items():
         if only not in (None, name.split("_")[0]):
             continue
         D = Defs()
+        CUTE = True          # the screens use the recommended cute style (可愛 A 圓圓紙箱屋)
         render(make(), HERE / f"{name}.png", W, H, 2)
+        CUTE = False
         print(name)
     if only in (None, "c"):
         html, w, h = contact_sheet(list(SCREENS))
