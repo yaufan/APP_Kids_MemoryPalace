@@ -161,7 +161,7 @@ void main() {
     await app.end();
   });
 
-  testWidgets('the rest ends after an hour, and a clock moved back does not lock the app', (tester) async {
+  testWidgets('the rest ends after an hour; a clock moved back neither ends it early nor locks the app', (tester) async {
     final app = await TestApp.start(tester);
     app.change((g) => g.rest(app.now));
     await app.settle(2600);
@@ -171,9 +171,26 @@ void main() {
     expect(app.location, '/rest', reason: 'still resting');
     app.now = app.now.subtract(const Duration(hours: 3));
     await app.settle(2600);
-    expect(app.location, '/', reason: 'the clock went back: counts as rested');
+    expect(app.location, '/rest', reason: 'the clock went back: the rest goes on, no extra play');
+    app.now = app.now.add(const Duration(minutes: 55));
+    await app.settle(2600);
+    expect(app.location, '/rest');
+    app.now = app.now.add(const Duration(minutes: 6));
+    await app.settle(2600);
+    expect(app.location, '/', reason: 'it ends an hour after it began, not three hours later');
     expect(app.game.restSince, isNull);
     await app.end();
+    // The clock went back while the app was closed: the rest starts its hour again, never for ever.
+    final t0 = DateTime(2026, 12, 12, 10);
+    final closed = await TestApp.start(tester, game: Game(restSince: t0.add(const Duration(hours: 5))), now: t0);
+    expect(closed.location, '/rest');
+    closed.now = closed.now.add(const Duration(minutes: 59));
+    await closed.settle(2600);
+    expect(closed.location, '/rest');
+    closed.now = closed.now.add(const Duration(minutes: 2));
+    await closed.settle(2600);
+    expect(closed.location, '/', reason: 'not locked until the clock catches up');
+    await closed.end();
   });
 
   testWidgets('a rest survives closing the app', (tester) async {

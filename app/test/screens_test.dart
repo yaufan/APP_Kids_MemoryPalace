@@ -10,6 +10,7 @@ import 'package:memory_palace/core/game.dart';
 import 'package:memory_palace/core/providers.dart';
 import 'package:memory_palace/core/rounds.dart';
 import 'package:memory_palace/core/sounds.dart';
+import 'package:memory_palace/core/speech.dart';
 import 'package:memory_palace/core/voice.dart';
 import 'package:memory_palace/features/parent/parent_gate.dart';
 import 'package:memory_palace/features/play/play_screen.dart';
@@ -673,7 +674,8 @@ void main() {
         }
         for (var s = 0; s < 4; s++) {
           final r = tester.getRect(find.byKey(ValueKey('spot-$s')));
-          expect(r.width, greaterThanOrEqualTo(32), reason: 'a place is still big enough');
+          expect(r.width, greaterThanOrEqualTo(48), reason: 'a place is still big enough for a 2½-year-old');
+          expect(r.height, greaterThanOrEqualTo(46), reason: 'a place is still big enough for a 2½-year-old');
         }
         await shoot(tester, 'small_phone', '${palace.name}_${mode.name}');
         await app.end();
@@ -690,6 +692,107 @@ void main() {
         expect(r.bottom, lessThanOrEqualTo(640));
       }
       await shoot(tester, 'small_phone', 'map');
+      await app.end();
+    });
+  });
+
+  group('the review before 0.1.0', () {
+    testWidgets('a quick second tap while a found thing comes out is not an answer to the next question', (tester) async {
+      final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.small)), at: '/home/where');
+      await playerFor(app).watch();
+      final st = play(tester);
+      final h = st.hunt!;
+      final first = h.placement!, second = st.round.placements[st.round.askOrder[1]];
+      final other = [for (var s = 0; s < 4; s++) s].firstWhere((s) => s != first.spot.slot && s != second.spot.slot);
+      await tester.tap(find.byKey(ValueKey('spot-${first.spot.slot}')));
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.tap(find.byKey(ValueKey('spot-$other')));
+      await app.settle(300);
+      expect(h.peeked, isEmpty, reason: 'the next thing was not even asked about yet');
+      expect(st.looks[second.spot]?.show ?? Show.hidden, Show.hidden, reason: 'no door opened a crack');
+      await app.settle(2400);
+      expect(app.voice.said.last, Say.whereIs(second.thing), reason: 'the next question is asked');
+      await app.end();
+    });
+
+    testWidgets('這裡有什麼？: the pictures stay until the next question, and a quick tap on them does nothing', (tester) async {
+      final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.mid)), at: '/home/what');
+      await playerFor(app).watch();
+      final st = play(tester);
+      final h = st.hunt!;
+      final asked = h.current!;
+      final choices = st.round.choices[asked];
+      await tester.tap(find.byKey(ValueKey('card-${st.round.placements[asked].thing.id}')));
+      await tester.pump(const Duration(milliseconds: 120));
+      for (final t in choices) {
+        expect(find.byKey(ValueKey('card-${t.id}')), findsOneWidget, reason: 'the pictures of the question just answered');
+      }
+      final wrong = choices.firstWhere((t) => t.id != st.round.placements[asked].thing.id);
+      await tester.tap(find.byKey(ValueKey('card-${wrong.id}')));
+      await app.settle(300);
+      expect(h.peeked, isEmpty);
+      expect(h.misses, 0);
+      await app.end();
+    });
+
+    testWidgets('the rest\'s card stays the same over midnight, and goes in the diary on its own day', (tester) async {
+      final app = await TestApp.start(tester, now: DateTime(2026, 12, 12, 23, 50));
+      app.change((g) => g.rest(app.now));
+      await app.settle(2600);
+      final card = tester.widget<Text>(find.byKey(const ValueKey('rest-card'))).data;
+      app.now = DateTime(2026, 12, 13, 0, 10);
+      app.change((g) => g.played(app.now, 0).copyWith(nextCard: 5));
+      await app.settle(2600);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('rest-card'))).data, card);
+      await app.tapLabel(Strings.weDid, ms: 600);
+      final e = app.game.diary.single;
+      expect(e.day, '2026-12-12');
+      expect(cardById(e.card)!.text, card);
+      await app.end();
+    });
+
+    testWidgets('on a tablet the round fills the screen, and a dragged picture stays under the finger', (tester) async {
+      final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.big)), size: const Size(1600, 2560), ratio: 2, at: '/home/self');
+      await app.settle(1400);
+      final room = tester.getRect(find.byType(RoomView));
+      expect(room.width, greaterThan(600), reason: 'the round fills the tablet, not a phone-sized corner');
+      expect(room.center.dx, closeTo(400, 2), reason: 'in the middle');
+      for (final c in find.byType(ThingCard).evaluate()) {
+        expect(tester.getRect(find.byWidget(c.widget)).bottom, lessThanOrEqualTo(1280), reason: 'the pictures are on the screen');
+      }
+      final st = play(tester);
+      final key = find.byKey(ValueKey('card-${st.self!.tray.first.id}'));
+      final card = find.descendant(of: key, matching: find.byType(AnimatedScale));
+      final before = tester.getCenter(card);
+      final g = await tester.startGesture(before);
+      await tester.pump(const Duration(milliseconds: 30));
+      for (var i = 1; i <= 4; i++) {
+        await g.moveTo(before + Offset(0, -25.0 * i));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      final moved = tester.getCenter(card) - before;
+      expect(moved.dy, closeTo(-100, 4), reason: 'with the finger, not ahead of it');
+      await g.cancel();
+      await app.end();
+    });
+
+    testWidgets('back after a night in the background, the map asks what was hidden last time', (tester) async {
+      final t0 = DateTime(2026, 12, 12, 19);
+      final hidden = Hidden(Palace.home, 'living', 1, 'sofa', 'duck', Days.key(t0));
+      final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.big)), now: t0);
+      await app.settle(800);
+      expect(app.location, '/');
+      app.change((g) => g.copyWith(hidden: [hidden]));
+      hideApp(tester);
+      app.now = app.now.add(const Duration(minutes: 5));
+      showApp(tester);
+      await app.settle(800);
+      expect(app.location, '/', reason: 'a few minutes away is the same visit');
+      hideApp(tester);
+      app.now = app.now.add(const Duration(hours: 13));
+      showApp(tester);
+      await app.settle(800);
+      expect(app.location, '/ask', reason: 'the next morning is the next time');
       await app.end();
     });
   });

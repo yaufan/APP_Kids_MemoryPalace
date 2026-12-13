@@ -24,7 +24,17 @@ final gameProvider = NotifierProvider<GameNotifier, Game>(GameNotifier.new);
 
 class GameNotifier extends Notifier<Game> {
   @override
-  Game build() => ref.read(savedGameProvider);
+  Game build() {
+    final g = ref.read(savedGameProvider);
+    // A rest that begins after now: the phone's clock went back while the app was closed. How
+    // long it rested is not known, so its hour starts again now (never ended early, never locked
+    // until the clock catches up).
+    final rest = g.restSince, now = ref.read(clockProvider)();
+    if (rest == null || !now.isBefore(rest)) return g;
+    final fixed = g.copyWith(restSince: now);
+    ref.read(storeProvider).write(fixed.toJson());
+    return fixed;
+  }
 
   void change(Game Function(Game g) f) {
     final next = f(state);

@@ -189,6 +189,9 @@ class Pickable extends ConsumerStatefulWidget {
 
 class _PickableState extends ConsumerState<Pickable> {
   int? _pointer;
+
+  /// Where the finger went down and how far it went, in this card's own units (the screens are
+  /// scaled to fit the phone: a card follows the finger, not 1.7 times as fast on a tablet).
   Offset _start = Offset.zero, _drag = Offset.zero;
 
   void _reset() => setState(() {
@@ -204,12 +207,12 @@ class _PickableState extends ConsumerState<Pickable> {
       onPointerDown: enabled && _pointer == null
           ? (e) => setState(() {
                 _pointer = e.pointer;
-                _start = e.position;
+                _start = e.localPosition;
                 _drag = Offset.zero;
               })
           : null,
       onPointerMove: (e) {
-        if (e.pointer == _pointer && widget.drag) setState(() => _drag = e.position - _start);
+        if (e.pointer == _pointer && widget.drag) setState(() => _drag = e.localPosition - _start);
       },
       onPointerCancel: (e) {
         if (e.pointer == _pointer) _reset();

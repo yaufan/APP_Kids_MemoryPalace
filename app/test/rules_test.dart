@@ -46,8 +46,10 @@ void main() {
           expect(hit.right, lessThanOrEqualTo(roomW));
           expect(hit.top, greaterThanOrEqualTo(0));
           expect(hit.bottom, lessThanOrEqualTo(roomH));
-          expect(hit.width, greaterThanOrEqualTo(44), reason: '${f.zh}: a 2-year-old finger');
-          expect(hit.height, greaterThanOrEqualTo(40), reason: '${f.zh}: a 2-year-old finger');
+          // About 48 dp on a 360-wide phone: a 2½-year-old's finger (the stool and the pool were
+          // 40 high, about 35 dp).
+          expect(hit.width, greaterThanOrEqualTo(60), reason: '${f.zh}: a 2-year-old finger');
+          expect(hit.height, greaterThanOrEqualTo(56), reason: '${f.zh}: a 2-year-old finger');
           final (tx, ty, ts) = f.thing;
           expect(hit.contains(Offset(slotX[s] + tx, floorY + ty)), isTrue, reason: '${f.zh}: its thing is inside its place');
           expect(ts, inInclusiveRange(24, 48));

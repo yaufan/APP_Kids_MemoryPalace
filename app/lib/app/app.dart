@@ -185,9 +185,27 @@ class _RestGuardState extends ConsumerState<RestGuard> {
     if (gone >= RestGuard.awayIsRest) {
       ref.read(sessionStartProvider.notifier).restart();
       if (_parentSince != null) _parentSince = now;
+      _openedAgain(now);
       return;
     }
-    _moveSitting(gone);
+    if (gone.isNegative) {
+      _clockBack(gone);
+    } else {
+      _moveSitting(gone);
+    }
+  }
+
+  /// Back after ten minutes or more is opening the app again (the phone
+  /// often keeps it in the background overnight): what the child hid itself
+  /// is asked about now on the map, or the next time the map shows
+  /// (docs/design.md 「自己藏」).
+  void _openedAgain(DateTime now) {
+    final once = ref.read(onceProvider)..remove('recall');
+    final g = ref.read(gameProvider);
+    final router = ref.read(routerProvider);
+    if (router.state.matchedLocation != '/' || parentGateShowing.value > 0 || g.resting(now) || g.toAsk().isEmpty) return;
+    once.add('recall');
+    router.go('/ask');
   }
 
   /// Moves the sitting (and parent mode's start, so its time is not given
@@ -196,6 +214,15 @@ class _RestGuardState extends ConsumerState<RestGuard> {
     ref.read(sessionStartProvider.notifier).shift(d);
     final p = _parentSince;
     if (p != null) _parentSince = p.add(d);
+  }
+
+  /// The phone's clock went back by [d] (negative): the sitting and the
+  /// rest move back with it, so it gives no extra play time and the rest
+  /// still lasts its hour.
+  void _clockBack(Duration d) {
+    _moveSitting(d);
+    final rest = ref.read(gameProvider).restSince;
+    if (rest != null) ref.read(gameProvider.notifier).change((g) => g.copyWith(restSince: rest.add(d)));
   }
 
   /// The parent gate's time is parent time from the moment it opens until
@@ -256,7 +283,7 @@ class _RestGuardState extends ConsumerState<RestGuard> {
     // The phone's clock moved back: the sitting moves back with it.
     final last = _last;
     _last = now;
-    if (last != null && now.isBefore(last)) _moveSitting(now.difference(last));
+    if (last != null && now.isBefore(last)) _clockBack(now.difference(last));
     final g = ref.read(gameProvider);
     final router = ref.read(routerProvider);
     final path = router.state.matchedLocation;

@@ -25,6 +25,8 @@ FLOOR = 268          # the floor line of a room (room units, 400 x 300)
 SLOTS = (62, 154, 246, 338)
 BAND = 88            # what one slot may take: furniture and its thing
 PAD = 14             # room around each picture for what sticks out (leaves, shadows)
+HIT_W, HIT_H = 60, 56  # the least a place is touched by (a 2½-year-old's finger: about 48 dp on a
+                       # 360-wide phone); a low or thin piece is touched above or beside it too
 
 
 class F:
@@ -925,7 +927,12 @@ def placed(fu):
         raise SystemExit(f"{fu.id}: furniture and thing are {x1 - x0:.0f} wide (at most {BAND})")
     if FLOOR + y0 - PAD < 0:
         raise SystemExit(f"{fu.id}: too tall for a room")
-    return dict(off=off, hit=(x0 + off, y0, x1 - x0, -y0))
+    # The place a finger touches: the piece and its thing, and never smaller than HIT_W x HIT_H.
+    hx0, hx1 = x0 + off, x1 + off
+    if hx1 - hx0 < HIT_W:
+        hx0, hx1 = -HIT_W / 2, HIT_W / 2
+    hy0 = min(y0, -HIT_H)
+    return dict(off=off, hit=(hx0, hy0, hx1 - hx0, -hy0))
 
 
 def write_layers(fu, style):

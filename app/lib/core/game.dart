@@ -406,11 +406,12 @@ class Game {
   static const restLength = Duration(hours: 1);
   static const maxDiary = 60, maxRounds = 120, wordDays = 14;
 
+  /// Resting at [now]. A clock moved back to before the rest began is still the rest (RestGuard
+  /// then starts its hour again from now, so it never ends early and never locks the app).
   bool resting(DateTime now) {
     final since = restSince;
     if (since == null) return false;
-    final d = now.difference(since);
-    return !d.isNegative && d < restLength;
+    return now.difference(since) < restLength;
   }
 
   Game copyWith({

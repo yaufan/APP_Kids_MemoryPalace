@@ -49,6 +49,10 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
   final _flipped = <String>{};
   Thing? _selected;
   final _said = <Word>[];
+
+  /// The thing just found, while it comes out and 松果 says where it was: the next question is not
+  /// asked yet, so a quick second tap (or a tap during the door's swing) is not an answer to it.
+  int? _revealing;
   Later? _next;
   LifeCard? _card;
   String _cardDay = '';
@@ -85,6 +89,7 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
     _placed = 0;
     hunt = null;
     self = null;
+    _revealing = null;
     _selected = null;
     _holding = null;
     _mood = 'smile';
@@ -250,6 +255,7 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
   }
 
   void _ask() {
+    _revealing = null;
     final h = hunt!;
     final p = h.placement;
     if (p == null) {
@@ -298,6 +304,7 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
         _say(Say.hidden(p.thing, _f(s), round.wordAt(s), p.pose), holding: p.thing.picture);
       case Phase.hunt:
         final h = hunt!;
+        if (_revealing != null) return;
         if (mode == Mode.where || (mode == Mode.route && h.needStop)) _outcome(h.tap(s), s);
       case Phase.hiding when mode == Mode.self:
         _selfPut(slot);
@@ -309,7 +316,7 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
   /// A picture chosen (這裡有什麼？, the route's tray).
   void pick(Thing t) {
     final h = hunt;
-    if (phase != Phase.hunt || h == null || _flipped.contains(t.id)) return;
+    if (phase != Phase.hunt || h == null || _revealing != null || _flipped.contains(t.id)) return;
     _outcome(h.pick(t.id), null, picked: t);
   }
 
@@ -383,6 +390,7 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
     _sfx(p.thing.sound);
     if (mode == Mode.route) _sfx('basket');
     setState(() {
+      _revealing = i;
       _clearMarks();
       _flipped.clear();
       _setLook(p.spot, (l) => l.copyWith(thing: p.thing, door: DoorState.open, show: Show.shown, pose: p.pose, hop: l.hop + 1, word: w));
@@ -465,6 +473,7 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
 
   void _selfPut(int slot) {
     final sh = self!;
+    if (sh.done) return;
     final t = _selected;
     if (t == null) {
       _sfx('huh');
@@ -527,10 +536,13 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
           color: Inks.paper,
           child: SafeArea(
             child: Stack(children: [
-              LayoutBuilder(builder: (context, box) {
+              // Filling the screen, so a tablet scales it up too (not a phone-sized corner).
+              Positioned.fill(child: LayoutBuilder(builder: (context, box) {
                 // Laid out like a 390 x 760 phone and scaled to fit (a short phone, a tablet).
                 final s = math.min(box.maxWidth / 390, box.maxHeight / 760).clamp(.6, 2.2);
-                final w = box.maxWidth / s, h = box.maxHeight / s;
+                // No wider than a phone (a wider room is taller and pushes the pictures below
+                // off a tablet's screen): a tablet shows it centred, scaled up.
+                final w = math.min(box.maxWidth / s, 490.0), h = box.maxHeight / s;
                 return FittedBox(
                   child: SizedBox(
                     width: w,
@@ -556,7 +568,7 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
                     ]),
                   ),
                 );
-              }),
+              })),
               Positioned.fill(child: Confetti(trigger: _party)),
               if (phase == Phase.card && _card != null) Positioned.fill(child: _cardPanel(_card!)),
               if (phase == Phase.end) Positioned.fill(child: _endPanel()),
@@ -657,8 +669,9 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
     final drag = settings.level != Level.small;
     if (phase == Phase.remember) {
       action = PillButton(label: Strings.remembered, color: Inks.green, icon: Icons.check_rounded, onTap: remembered);
-    } else if (phase == Phase.hunt && mode == Mode.what && hunt?.placement != null) {
-      final choices = round.choices[hunt!.current!];
+    } else if (phase == Phase.hunt && mode == Mode.what && (_revealing != null || hunt?.placement != null)) {
+      // While a found thing comes out, its own pictures stay (the next question's come with it).
+      final choices = round.choices[_revealing ?? hunt!.current!];
       action = Wrap(spacing: 12, children: [for (final t in choices) ThingCard(thing: t, size: 98, flipped: _flipped.contains(t.id), onPick: () => pick(t))]);
     } else if (phase == Phase.hunt && mode == Mode.route && hunt?.placement != null && !hunt!.needStop) {
       final left = [for (final t in round.tray) if (!hunt!.found.any((i) => round.placements[i].thing.id == t.id)) t];

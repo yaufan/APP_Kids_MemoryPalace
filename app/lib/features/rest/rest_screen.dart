@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../app/strings.dart';
 import '../../app/theme.dart';
 import '../../app/widgets.dart';
+import '../../core/content.dart';
 import '../../core/game.dart';
 import '../../core/providers.dart';
 import '../../core/sounds.dart';
@@ -26,6 +27,11 @@ class RestScreen extends ConsumerStatefulWidget {
 class _RestScreenState extends ConsumerState<RestScreen> with HushOnLeave {
   var _answered = false;
 
+  /// The day the rest's card was shown, and the card: the same card all through the rest, and
+  /// into the diary on the day it was shown, even if midnight comes in between.
+  late final DateTime _shown = ref.read(clockProvider)();
+  late final LifeCard _card = Game.restCard(_shown, ref.read(gameProvider).settings.level);
+
   @override
   void initState() {
     super.initState();
@@ -44,10 +50,8 @@ class _RestScreenState extends ConsumerState<RestScreen> with HushOnLeave {
   }
 
   void _answer(bool did) {
-    final now = ref.read(clockProvider)();
     if (did) {
-      final g = ref.read(gameProvider);
-      ref.read(gameProvider.notifier).change((x) => x.keep(Game.restCard(now, g.settings.level), Days.key(now), done: true));
+      ref.read(gameProvider.notifier).change((x) => x.keep(_card, Days.key(_shown), done: true));
       speak(ref, Strings.keepIt);
     }
     setState(() => _answered = true);
@@ -56,7 +60,7 @@ class _RestScreenState extends ConsumerState<RestScreen> with HushOnLeave {
   @override
   Widget build(BuildContext context) {
     final g = ref.watch(gameProvider);
-    final card = g.settings.cards ? Game.restCard(ref.read(clockProvider)(), g.settings.level) : null;
+    final card = g.settings.cards ? _card : null;
     return WithMusic(
       music: Music.rest,
       child: Scaffold(
