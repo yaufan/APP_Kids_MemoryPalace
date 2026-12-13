@@ -104,6 +104,15 @@ def moon():
     return P(smooth([(30, 4), (10, 18), (8, 40), (24, 56), (46, 54), (30, 44), (24, 28), (30, 4)]), "#FFE9A8") + kit.sleep_eye(22, 30, 2.6)
 
 
+def sun():
+    """The sun of 「又見面了！」 (a new day): soft rays, a sleepy-happy face."""
+    o = P(circ(60, 60, 44), "#FBE7A6") + P(circ(60, 60, 34), "#F7D468")
+    for a in range(0, 360, 45):
+        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+        o += line(f"M{60 + 50 * c:.1f},{60 + 50 * s:.1f} L{60 + 60 * c:.1f},{60 + 60 * s:.1f}", "#F3B84A", 5)
+    return o + kit.sleep_eye(48, 58, 3) + kit.sleep_eye(72, 58, 3) + P(circ(42, 68, 5), "#F6B0A0") + P(circ(78, 68, 5), "#F6B0A0")
+
+
 def star():
     return sparkle(12, 12, 11, "#FFF1B0")
 
@@ -144,7 +153,24 @@ def mode_route():
 
 
 def mode_self():
-    return P(rr(8, 50, 84, 40, 14), LILAC, 1) + P(smooth([(38, 52), (34, 20), (42, 8), (50, 20), (52, 36), (62, 30), (66, 40), (56, 54)]), "#FBE0CB", 1) + sparkle(76, 22, 9, YEL)
+    """明天還記得嗎？: a hand hiding something in a box, and the moon of the night between."""
+    moon_ = P(circ(78, 22, 13), YEL, 1) + flat(circ(84, 17, 11), "#FFFFFF", 1)
+    return P(rr(8, 50, 84, 40, 14), LILAC, 1) + P(smooth([(38, 52), (34, 20), (42, 8), (50, 20), (52, 36), (62, 30), (66, 40), (56, 54)]), "#FBE0CB", 1) + moon_
+
+
+def mode_missing():
+    """少了什麼？: three things in a row, one gone (a dashed place) and a sparkle."""
+    o = P(rr(4, 30, 28, 40, 9), PINK, 1) + P(rr(68, 30, 28, 40, 9), SKY, 1)
+    o += line(rr(36, 30, 28, 40, 9).d, dk(YEL, .2), 3, dash=(5, 5))
+    return o + sparkle(50, 50, 9, ORA) + sparkle(50, 16, 6, YEL)
+
+
+def mode_swap():
+    """誰換位置了？: two things and the arrows of their swap."""
+    o = P(circ(24, 62, 16), RED, 1) + P(rr(62, 46, 30, 32, 9), TEAL, 1)
+    o += line("M26,38 Q50,8 74,34", ORA, 5) + P(poly([(66, 30), (80, 28), (76, 42)]), ORA, 0)
+    o += line("M72,88 Q50,98 28,86", ORA, 5) + P(poly([(36, 92), (22, 90), (28, 78)]), ORA, 0)
+    return o
 
 
 CARDS = {
@@ -175,10 +201,11 @@ def build():
         kit.STYLE = {"home": "box", "grandma": "box", "zoo": "balloon", "market": "balloon", "castle": "stitch", "sea": "stitch"}[pid]
         w(f"ui/palace_{pid}", 120, 110, group(fn(), 0, 6))
     kit.STYLE = "soft"
-    for name, ww, hh, fn in (("door_closed", 80, 92, door_closed), ("nut", 40, 40, nut), ("tree", 200, 300, tree), ("moon", 60, 60, moon),
+    for name, ww, hh, fn in (("door_closed", 80, 92, door_closed), ("nut", 40, 40, nut), ("tree", 200, 300, tree), ("moon", 60, 60, moon), ("sun", 120, 120, sun),
                              ("star", 24, 24, star), ("basket", 100, 76, basket), ("footprint", 26, 32, footprint),
                              ("arrow_left", 50, 40, lambda: arrow(True)), ("arrow_right", 50, 40, lambda: arrow(False)),
-                             ("mode_where", 100, 100, mode_where), ("mode_what", 100, 100, mode_what), ("mode_route", 100, 100, mode_route), ("mode_self", 100, 100, mode_self)):
+                             ("mode_where", 100, 100, mode_where), ("mode_what", 100, 100, mode_what), ("mode_route", 100, 100, mode_route), ("mode_self", 100, 100, mode_self),
+                             ("mode_missing", 100, 100, mode_missing), ("mode_swap", 100, 100, mode_swap)):
         kit.start()
         w(f"ui/{name}", ww, hh, fn())
     for name, fn in CARDS.items():

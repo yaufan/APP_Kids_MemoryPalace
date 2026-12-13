@@ -71,7 +71,47 @@ HOME_ROOMS = [
 ]
 HOME_CATALOG = ["shoe_cabinet", "stool", "plant", "front_door", "sofa", "tv_stand", "lamp", "bookcase", "fridge",
                 "rice_cooker", "dining_table", "cupboard", "bed", "wardrobe", "toy_box", "desk", "bathtub", "washer",
-                "sink", "laundry_basket", "altar"]
+                "sink", "laundry_basket", "altar",
+                # 0.2: ten more found in Taiwanese homes (docs/design.md 「更多我的家的家具」)
+                "crib", "low_table", "microwave", "water_dispenser", "fan", "book_rack", "bunk_bed",
+                "drying_rack", "fish_tank", "massage_chair"]
+
+# 牆上的位置 (0.2, only at 大: docs/design.md): each room has a fifth place up on the wall, drawn at
+# every level (a shelf, a picture frame, a clock; outdoors a branch, at the night market a lantern,
+# under the sea a big bubble). background -> (kind, x, y of the thing's centre). Its place is
+# touched in a box that never meets any furniture's (the fixed rooms' own; in 「我的家」 any piece a
+# parent may put in any slot), checked by build().
+WALLS = {
+    "home_entry": ("shelf", 96, 44), "home_living": ("clock", 300, 40), "home_kitchen": ("frame", 300, 42),
+    "home_bedroom": ("shelf", 96, 44), "home_bath": ("shelf", 300, 44), "home_balcony": ("branch", 300, 44),
+    "grandma_yard": ("shelf", 300, 112), "grandma_hall": ("clock", 96, 50), "grandma_kitchen": ("shelf", 290, 66),
+    "grandma_garden": ("branch", 110, 64),
+    "zoo_gate": ("clock", 330, 104), "zoo_bear": ("branch", 262, 72), "zoo_giraffe": ("branch", 330, 70),
+    "zoo_penguin": ("shelf", 200, 36),
+    "castle_bridge": ("clock", 335, 96), "castle_hall": ("frame", 214, 50), "castle_tower": ("shelf", 300, 60),
+    "castle_treasure": ("frame", 110, 46),
+    "sea_coral": ("bubble", 300, 70), "sea_ship": ("bubble", 70, 60), "sea_shells": ("bubble", 200, 70),
+    "sea_treasure": ("bubble", 300, 64),
+    "market_entrance": ("lantern", 290, 100), "market_food": ("lantern", 200, 62), "market_games": ("lantern", 110, 62),
+    "market_drinks": ("lantern", 200, 62),
+}
+# kind -> (中文, word, the thing drawn before the piece (behind it, in it))
+WALL_KINDS = {
+    "shelf": ("架子", "on", False), "clock": ("時鐘", "on", False), "branch": ("樹枝", "on", False),
+    "frame": ("相框", "behind", True), "lantern": ("燈籠", "behind", True), "bubble": ("大泡泡", "in", True),
+}
+WALL_THING = 30
+WALL_HIT = (-34, -24, 68, 58)     # around the thing's centre
+
+# 四季和天氣 (0.2): where the weather shows. Indoors through the windows (x, y, w, h of the glass);
+# outdoors the whole sky above the ground; under the sea none (過年 still decorates).
+WINDOWS = {
+    "home_living": [(174, 54, 52, 38)], "home_kitchen": [(174, 50, 52, 38)], "home_bedroom": [(174, 54, 52, 38)],
+    "home_bath": [(174, 60, 52, 36)], "home_balcony": [(34, 40, 332, 110)], "grandma_kitchen": [(174, 56, 48, 32)],
+    "zoo_penguin": [(64, 64, 272, 82)], "castle_tower": [(174, 46, 52, 68)],
+}
+OUTDOOR = {"grandma_yard", "grandma_garden", "zoo_gate", "zoo_bear", "zoo_giraffe", "castle_bridge",
+           "market_entrance", "market_food", "market_games", "market_drinks"}
 
 
 # ================================================================ backgrounds
@@ -220,7 +260,119 @@ def backgrounds():
     return names
 
 
+# ================================================================ the wall places
+def wall_piece(kind):
+    """A wall place's picture, around its thing's centre (0, 0); returns (body, box)."""
+    s = kit.STYLE
+    if kind == "shelf":
+        c = kit.WOOD if s != "stitch" else "#C9A3E0"
+        o = piece(rr(-40, 15, 80, 10, 4, cute=False), c, 1)
+        o += piece(poly([(-30, 25), (-18, 25), (-30, 41)]), dk(c, .1), 0) + piece(poly([(30, 25), (18, 25), (30, 41)]), dk(c, .1), 0)
+        return o + kface(0, 33, .32), (-44, 9, 88, 38)
+    if kind == "clock":
+        o = piece(circ(0, 37, 22), "#FFFFFF", 1) + piece(circ(0, 37, 17), lt(YEL, .55), 0)
+        o += line("M0,37 V24 M0,37 H10", kit.DARK, 2.4) + kface(0, 46, .28)
+        return o, (-27, 11, 54, 54)
+    if kind == "branch":
+        c = "#A0714A"
+        o = line("M-56,30 Q-20,20 4,17 Q24,15 42,8", c, 7)
+        for x, y, r in ((-46, 22, 9), (-28, 30, 8), (30, 4, 9), (44, 14, 7), (-8, 28, 7)):
+            o += piece(ell(x, y, r * 1.3, r * .8), kit.GRN, 0)
+        return o + kface(-30, 26, .26), (-62, -6, 120, 50)
+    if kind == "frame":
+        o = piece(rr(-54, 3, 62, 50, 10), "#FFFFFF", 1) + flat(rr(-47, 10, 48, 36, 6, cute=False), lt(kit.GRN, .45))
+        o += flat(smooth([(-46, 45), (-32, 27), (-20, 39), (-10, 31), (0, 45)]), lt(kit.GRN, .1)) + kface(-23, 21, .3)
+        return o, (-58, -1, 70, 58)
+    if kind == "lantern":
+        o = line("M-20,-60 V-4", "#E8D8A8", 1.6) + piece(ell(-20, 16, 18, 17), RED, 1)
+        o += piece(rr(-29, -5, 18, 6, 3, cute=False), YEL, 0) + piece(rr(-29, 31, 18, 6, 3, cute=False), YEL, 0)
+        o += line("M-20,37 v10", YEL, 2) + kface(-20, 18, .3)
+        return o, (-42, -62, 48, 112)
+    if kind == "bubble":
+        o = f'<path d="{circ(0, 0, 24).d}" fill="#FFFFFF" opacity=".28"/>'
+        o += line(circ(0, 0, 24).d, "#FFFFFF", 2.2, .8) + line("M-15,-11 Q-12,-17 -5,-19", "#FFFFFF", 3, .9)
+        return o, (-28, -28, 56, 56)
+    raise SystemExit(f"no wall {kind}")
+
+
+def wall_hit(name):
+    _, x, y = WALLS[name]
+    hx, hy, hw, hh = WALL_HIT
+    return (x + hx, y + hy, hw, hh)
+
+
+def _overlap(a, b):
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+def furniture_hits(fid, slot):
+    """Every box a piece in [slot] may be touched in (absolute room units)."""
+    fu = furniture.BY_ID[fid]
+    hits = [furniture.placed(fu)["hit"]]
+    if fu.second:
+        hits += list(furniture.split_hits(fu))
+    x = furniture.SLOTS[slot]
+    return [(x + h[0], furniture.FLOOR + h[1], h[2], h[3]) for h in hits]
+
+
+def check_walls():
+    for name in backgrounds():
+        if name not in WALLS:
+            raise SystemExit(f"{name}: no wall place")
+        hit = wall_hit(name)
+        if hit[0] < 10 or hit[1] < 10 or hit[0] + hit[2] > 390:
+            raise SystemExit(f"{name}: the wall place is off the room")
+        if name.startswith("home_"):
+            pieces = [(fid, s) for fid in HOME_CATALOG for s in range(4)]
+        else:
+            pieces = [(fid, s) for rooms in PALACES.values() for _, _, b, fs in rooms if b == name for s, fid in enumerate(fs)]
+        for fid, s in pieces:
+            for h in furniture_hits(fid, s):
+                if _overlap(hit, h):
+                    raise SystemExit(f"{name}: the wall place meets {fid} in slot {s + 1}")
+
+
+def wall_files():
+    out = set()
+    for name, style in backgrounds().items():
+        out.add((style, WALLS[name][0]))
+    return sorted(out)
+
+
+# ================================================================ 過年 (0.2)
+def new_year():
+    """過年: a string of red lanterns across the top and two red 斗方 (no words: the app never draws
+    letters in a picture) in the upper corners, over any room."""
+    o = [line("M24,22 Q200,52 376,22", "#B5453E", 1.6)]
+    for i, x in enumerate((64, 132, 200, 268, 336)):
+        y = 22 + 30 * (1 - ((x - 200) / 176) ** 2) * .95
+        o.append(line(f"M{x},{y:.1f} v5", "#B5453E", 1.4))
+        o.append(piece(ell(x, y + 16, 12, 11), RED, 0) + flat(rr(x - 6, y + 3, 12, 4, 2, cute=False), YEL) + line(f"M{x},{y + 27:.1f} v7", YEL, 2))
+    for x in (46, 354):
+        o.append(group(piece(rr(-15, -15, 30, 30, 4, cute=False), RED, 1) + flat(circ(0, 0, 7), YEL) + kit.sparkle(0, 0, 5, "#FFFFFF", .8), x, 78, rot=45))
+    return "".join(o)
+
+
 # ================================================================ the data for the app
+def _extra(b, style):
+    kind, x, y = WALLS[b]
+    zh, word, before = WALL_KINDS[kind]
+    _, (ax, ay, aw, ah) = _wall_box(kind, style)
+    hx, hy, hw, hh = wall_hit(b)
+    word = {"in": "inside"}.get(word, word)
+    wall = (f"WallPlace('{zh}', Word.{word}, art: '{style}/w_{kind}', box: ({x + ax:g}, {y + ay:g}, {aw:g}, {ah:g}), "
+            f"thing: ({x:g}, {y:g}, {WALL_THING}), hit: ({hx:g}, {hy:g}, {hw:g}, {hh:g}){', before: true' if before else ''})")
+    sky = "Sky.outdoor" if b in OUTDOOR else ("Sky.sea" if b.startswith("sea_") else "Sky.indoor")
+    win = ", ".join(f"({a:g}, {c:g}, {d:g}, {e:g})" for a, c, d, e in WINDOWS.get(b, []))
+    return f", wall: {wall}, sky: {sky}" + (f", windows: [{win}]" if win else "")
+
+
+def _wall_box(kind, style):
+    kit.start()
+    kit.STYLE = style
+    return wall_piece(kind)
+
+
 def dart_data():
     words = {"in": "inside", "on": "on", "under": "under", "beside": "beside", "behind": "behind", "front": "front", "middle": "middle"}
     del words
@@ -231,14 +383,14 @@ def dart_data():
     for palace, rooms in PALACES.items():
         out.append(f"  Palace.{palace}: [")
         for rid, zh, b, fs in rooms:
-            out.append(f"    RoomPlan('{rid}', '{zh}', '{STYLES[palace]}/bg_{b}', [{', '.join(repr(x) for x in fs)}]),")
+            out.append(f"    RoomPlan('{rid}', '{zh}', '{STYLES[palace]}/bg_{b}', [{', '.join(repr(x) for x in fs)}]{_extra(b, STYLES[palace])}),")
         out.append("  ],")
     out.append("};")
     out.append("")
     out.append("/// The room kinds a parent can arrange 「我的家」 from, with the furniture each starts with.")
     out.append("const homeRoomKinds = <RoomPlan>[")
     for rid, zh, b, fs in HOME_ROOMS:
-        out.append(f"  RoomPlan('{rid}', '{zh}', 'box/bg_{b}', [{', '.join(repr(x) for x in fs)}]),")
+        out.append(f"  RoomPlan('{rid}', '{zh}', 'box/bg_{b}', [{', '.join(repr(x) for x in fs)}]{_extra(b, 'box')}),")
     out.append("];")
     out.append("")
     out.append("/// The furniture a parent can put in any slot of 「我的家」.")
@@ -271,6 +423,16 @@ def build():
         kit.start()
         kit.STYLE = style
         kit.write(f"{style}/bg_{name}", W, H, bg(name))
+        n += 1
+    check_walls()
+    for style, kind in wall_files():
+        body, (x, y, w, h) = _wall_box(kind, style)
+        kit.write(f"{style}/w_{kind}", w, h, group(body, -x, -y))
+        n += 1
+    for style in ("box", "balloon", "stitch"):
+        kit.start()
+        kit.STYLE = style
+        kit.write(f"{style}/newyear", W, H, new_year())
         n += 1
     data = kit.ROOT / "app" / "lib" / "core"
     data.mkdir(parents=True, exist_ok=True)
