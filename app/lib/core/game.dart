@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'content.dart';
 import 'level.dart';
 import 'rounds.dart';
+import 'seasons.dart';
 
 /// What a parent set (parent mode).
 class Settings {
@@ -21,6 +22,7 @@ class Settings {
     this.music = true,
     this.sounds = true,
     this.full = true,
+    this.seasons = Seasons.auto,
   });
 
   final Level level;
@@ -51,6 +53,9 @@ class Settings {
 
   /// The full version (everything); on while testing.
   final bool full;
+
+  /// 四季和天氣: the calendar, off, or one kept.
+  final Seasons seasons;
 
   static const minuteChoices = [10, 15, 20, 30, 45, 60];
 
@@ -87,6 +92,7 @@ class Settings {
     bool? music,
     bool? sounds,
     bool? full,
+    Seasons? seasons,
   }) =>
       Settings(
         level: level ?? this.level,
@@ -103,7 +109,11 @@ class Settings {
         music: music ?? this.music,
         sounds: sounds ?? this.sounds,
         full: full ?? this.full,
+        seasons: seasons ?? this.seasons,
       );
+
+  /// The ways to play 0.2 added (on for a phone that kept 0.1's settings).
+  static const newIn02 = {Mode.missing, Mode.swap};
 
   Map<String, dynamic> toJson() => {
         'level': level.name,
@@ -120,6 +130,8 @@ class Settings {
         'music': music,
         'sounds': sounds,
         'full': full,
+        'seasons': seasons.name,
+        'modes02': true,
       };
 
   factory Settings.fromJson(Map<String, dynamic> j) {
@@ -132,7 +144,7 @@ class Settings {
       fixed: fx is int && fx >= Level.least && fx <= 6 ? fx : null,
       silly: flag('silly', true),
       leftRight: flag('leftRight', false),
-      modes: mo is List ? tidyModes({for (final n in mo) ?Mode.values.asNameMap()[n]}) : const {...Mode.values},
+      modes: mo is List ? tidyModes({for (final n in mo) ?Mode.values.asNameMap()[n], if (j['modes02'] != true) ...newIn02}) : const {...Mode.values},
       palaces: pa is List ? tidyPalaces({for (final n in pa) ?Palace.values.asNameMap()[n]}) : const {...Palace.values},
       cards: flag('cards', true),
       voice: flag('voice', true),
@@ -140,6 +152,7 @@ class Settings {
       music: flag('music', true),
       sounds: flag('sounds', true),
       full: flag('full', true),
+      seasons: Seasons.values.asNameMap()[j['seasons']] ?? Seasons.auto,
     );
   }
 }
@@ -174,13 +187,14 @@ class HomeLayout {
   }
 }
 
-/// A thing the child hid itself (自己藏, 大), asked about the next time the app opens.
+/// A thing the child hid itself (明天還記得嗎？), asked about after midnight.
 class Hidden {
   const Hidden(this.palace, this.room, this.slot, this.furniture, this.thing, this.day);
 
   final Palace palace;
 
-  /// The room's id and the slot, and what furniture was there (to see it is still the same).
+  /// The room's id and the place (0 to 3 a piece of furniture, 4 the wall), and what furniture was
+  /// there (to see it is still the same; '' for the wall).
   final String room;
   final int slot;
   final String furniture;
@@ -193,8 +207,9 @@ class Hidden {
     if (j is! Map) return null;
     final p = Palace.values.asNameMap()[j['palace']];
     final s = j['slot'];
-    if (p == null || j['room'] is! String || s is! int || s < 0 || s > 3 || j['furniture'] is! String || j['day'] is! String) return null;
-    if (thingById('${j['thing']}') == null || !furnitureData.containsKey(j['furniture'])) return null;
+    if (p == null || j['room'] is! String || s is! int || s < 0 || s > wallPlace || j['furniture'] is! String || j['day'] is! String) return null;
+    if (Days.parse(j['day'] as String) == null) return null;
+    if (thingById('${j['thing']}') == null || (s < wallPlace && !furnitureData.containsKey(j['furniture']))) return null;
     return Hidden(p, j['room'] as String, s, j['furniture'] as String, j['thing'] as String, j['day'] as String);
   }
 }
@@ -360,6 +375,7 @@ class Game {
     this.paces = const {},
     this.rounds = const [],
     this.words = const {},
+    this.peeks = const {},
     this.visited = const {},
     this.home,
     this.hidden = const [],
@@ -388,6 +404,9 @@ class Game {
   /// Position words said each day (parent mode: 常說的方位詞).
   final Map<String, Map<Word, int>> words;
 
+  /// Position words peeked at each day (家長看進步: the word most often not found).
+  final Map<String, Map<Word, int>> peeks;
+
   /// Palaces played (a nut at their door on the map: only a decoration, never fewer).
   final Set<Palace> visited;
 
@@ -404,7 +423,10 @@ class Game {
   final GateLock gate;
 
   static const restLength = Duration(hours: 1);
-  static const maxDiary = 60, maxRounds = 120, wordDays = 14;
+  static const maxDiary = 60, maxRounds = 400, wordDays = 14, peekDays = 62;
+
+  /// 明天還記得嗎？: asked from the day after it was hidden, never after this many days.
+  static const askWithin = 3;
 
   /// Resting at [now]. A clock moved back to before the rest began is still the rest (RestGuard
   /// then starts its hour again from now, so it never ends early and never locks the app).
@@ -420,6 +442,7 @@ class Game {
     Map<Level, Pace>? paces,
     List<RoundLog>? rounds,
     Map<String, Map<Word, int>>? words,
+    Map<String, Map<Word, int>>? peeks,
     Set<Palace>? visited,
     HomeLayout? home,
     List<Hidden>? hidden,
@@ -438,6 +461,7 @@ class Game {
         paces: paces ?? this.paces,
         rounds: rounds ?? this.rounds,
         words: words ?? this.words,
+        peeks: peeks ?? this.peeks,
         visited: visited ?? this.visited,
         home: home ?? this.home,
         hidden: hidden ?? this.hidden,
@@ -475,35 +499,45 @@ class Game {
 
   Pace paceOf(Level l) => paces[l] ?? Pace.start(l);
 
-  /// How many things the next round has.
+  /// How many things the next round has. 少了什麼？ and 誰換位置了？ use one room (小小 two or three,
+  /// 中 three or four, 大 four or five: four places on the floor and the wall).
   int countFor(Mode mode) {
     final l = settings.level;
     final c = settings.adapt ? paceOf(l).clampTo(l) : (settings.fixed ?? paceOf(l).count).clamp(Level.least, l.most);
-    return mode == Mode.route ? routeStops(l, c) : (mode == Mode.self ? SelfHide.most : c);
+    return switch (mode) {
+      Mode.route => routeStops(l, c),
+      Mode.self => SelfHide.countFor(l, c),
+      Mode.missing || Mode.swap => switch (l) { Level.small => c.clamp(2, 3), Level.mid => c.clamp(3, 4), Level.big => c.clamp(4, 5) },
+      _ => c,
+    };
   }
 
   /// 小小 hides 下面 too, once it is easy at three.
   bool easyNow() => paceOf(settings.level).easyAtMost(settings.level);
 
-  /// A round of [n] things with [peeks] peeks was played to the end at [now] in [p].
-  Game finished(Palace p, Mode mode, int n, int peeks, List<Word> said, DateTime now) {
+  /// A round of [n] things with [peeks] peeks was played to the end at [now] in [p]; [peeked] the
+  /// words of the places peeked at. Only 在哪裡？, 這裡有什麼？ and 照路線走 count for the right
+  /// number of things and the parent's progress (the others remember differently).
+  Game finished(Palace p, Mode mode, int n, int peeks, List<Word> said, DateTime now, {List<Word> peeked = const []}) {
     final l = settings.level;
     final day = Days.key(now);
-    final paced = mode == Mode.self || !settings.adapt ? paces : {...paces, l: paceOf(l).after(l, n, peeks)};
-    final logs = mode == Mode.self ? rounds : [...rounds, RoundLog(day, l, n, peeks)];
+    final counts = mode == Mode.where || mode == Mode.what || mode == Mode.route;
+    final paced = !counts || !settings.adapt ? paces : {...paces, l: paceOf(l).after(l, n, peeks)};
+    final logs = !counts ? rounds : [...rounds, RoundLog(day, l, n, peeks)];
     return copyWith(
       paces: paced,
       rounds: logs.skip(math.max(0, logs.length - maxRounds)).toList(),
       visited: {...visited, p},
-      words: _withWords(said, now),
+      words: _withWords(words, said, now, wordDays),
+      peeks: peeked.isEmpty ? null : _withWords(this.peeks, peeked, now, peekDays),
     );
   }
 
-  Map<String, Map<Word, int>> _withWords(List<Word> said, DateTime now) {
+  static Map<String, Map<Word, int>> _withWords(Map<String, Map<Word, int>> words, List<Word> said, DateTime now, int keep) {
     final day = Days.key(now);
     final out = <String, Map<Word, int>>{
       for (final e in words.entries)
-        if (Days.within(e.key, now, wordDays)) e.key: e.value,
+        if (Days.within(e.key, now, keep)) e.key: e.value,
     };
     final m = {...?out[day]};
     for (final w in said) {
@@ -533,29 +567,83 @@ class Game {
     return (Remembered.of(thisWeek), Remembered.of(lastWeek));
   }
 
-  // ---- 自己藏
+  // ---- 明天還記得嗎？
 
-  /// The child hid [items] (slot, furniture, thing) in [room] of [p]: kept for next time, at most
-  /// three, the newest.
+  /// The child hid [items] (place, furniture, thing) in [room] of [p]: kept to ask after midnight,
+  /// at most three, the newest (hiding again today replaces what was hidden earlier today).
   Game hide(Palace p, String room, List<(int, String, String)> items, DateTime now) {
     final day = Days.key(now);
-    final list = [...hidden, for (final (slot, f, t) in items) Hidden(p, room, slot, f, t, day)];
-    return copyWith(hidden: list.skip(math.max(0, list.length - SelfHide.most)).toList());
+    final list = [for (final h in hidden) if (h.day != day) h, for (final (slot, f, t) in items) Hidden(p, room, slot, f, t, day)];
+    return copyWith(hidden: list.skip(math.max(0, list.length - SelfHide.atMost)).toList());
   }
 
-  /// What to ask about the next time the app opens (docs/design.md 「自己藏」): only at 大 with 自己藏
-  /// on, only places still the same, at most three.
-  List<Hidden> toAsk() {
-    if (settings.level != Level.big || !settings.modeOn(Mode.self)) return const [];
+  /// What to ask about now (docs/design.md 「明天還記得嗎？」): hidden before today (after midnight,
+  /// really the next day), at most [askWithin] days ago (later it is quietly forgotten), with the
+  /// way to play on, in places still the same; at most three.
+  List<Hidden> toAsk(DateTime now) {
+    if (!settings.modeOn(Mode.self)) return const [];
+    final today = Days.number(now);
     return [
       for (final h in hidden)
-        if (settings.enabled(h.palace) && _stillThere(h)) h,
-    ].take(SelfHide.most).toList();
+        if (Days.parse(h.day) case final d? when today - Days.number(d) >= 1 && today - Days.number(d) <= askWithin && settings.enabled(h.palace) && _stillThere(h)) h,
+    ].take(SelfHide.atMost).toList();
+  }
+
+  /// Hidden things too old to ask about are forgotten.
+  Game forgetOld(DateTime now) {
+    final today = Days.number(now);
+    final keep = [
+      for (final h in hidden)
+        if (Days.parse(h.day) case final d? when today - Days.number(d) <= askWithin && today >= Days.number(d)) h,
+    ];
+    return keep.length == hidden.length ? this : copyWith(hidden: keep);
   }
 
   bool _stillThere(Hidden h) {
     final room = roomsOf(h.palace).where((r) => r.id == h.room).firstOrNull;
-    return room != null && h.slot < room.furniture.length && room.furniture[h.slot] == h.furniture;
+    if (room == null) return false;
+    if (h.slot == wallPlace) return room.wall != null;
+    return h.slot < room.furniture.length && room.furniture[h.slot] == h.furniture;
+  }
+
+  // ---- 家長看進步
+
+  /// 一次記得住幾樣（沒偷看）: for each day of the month [months] before [now]'s (0: this month), the
+  /// most things a round remembered with no peek (在哪裡？, 這裡有什麼？, 照路線走). Day of the
+  /// month -> things.
+  Map<int, int> bestByDay(DateTime now, {int months = 0}) {
+    final m = DateTime(now.year, now.month - months);
+    final out = <int, int>{};
+    for (final r in rounds) {
+      final d = Days.parse(r.day);
+      if (d == null || d.year != m.year || d.month != m.month || r.peeks > 0) continue;
+      out[d.day] = math.max(out[d.day] ?? 0, r.n);
+    }
+    return out;
+  }
+
+  /// How many things a month's days most often remembered (null: no day). Ties: the more.
+  static int? usual(Map<int, int> days) {
+    if (days.isEmpty) return null;
+    final count = <int, int>{};
+    for (final n in days.values) {
+      count[n] = (count[n] ?? 0) + 1;
+    }
+    return (count.entries.toList()..sort((a, b) => b.value != a.value ? b.value - a.value : b.key - a.key)).first.key;
+  }
+
+  /// The words peeked at in the month [months] before [now]'s, most first.
+  List<(Word, int)> peekedWords(DateTime now, {int months = 0}) {
+    final m = DateTime(now.year, now.month - months);
+    final sum = <Word, int>{};
+    for (final e in peeks.entries) {
+      final d = Days.parse(e.key);
+      if (d == null || d.year != m.year || d.month != m.month) continue;
+      for (final w in e.value.entries) {
+        sum[w.key] = (sum[w.key] ?? 0) + w.value;
+      }
+    }
+    return [for (final e in sum.entries) (e.key, e.value)]..sort((a, b) => b.$2 != a.$2 ? b.$2 - a.$2 : a.$1.index - b.$1.index);
   }
 
   /// A hidden thing was asked about (found, or peeked at): it is not asked again.
@@ -614,6 +702,9 @@ class Game {
         'words': {
           for (final e in words.entries) e.key: {for (final w in e.value.entries) w.key.name: w.value},
         },
+        'peeks': {
+          for (final e in peeks.entries) e.key: {for (final w in e.value.entries) w.key.name: w.value},
+        },
         'visited': [for (final p in Palace.values) if (visited.contains(p)) p.name],
         if (home != null) 'home': home!.toJson(),
         'hidden': [for (final h in hidden) h.toJson()],
@@ -644,15 +735,8 @@ class Game {
         ];
         return list.skip(math.max(0, list.length - maxRounds)).toList();
       }(),
-      words: {
-        if (wo is Map)
-          for (final e in wo.entries)
-            if (e.key is String && Days.parse(e.key as String) != null && e.value is Map)
-              e.key as String: {
-                for (final w in (e.value as Map).entries)
-                  if (Word.values.asNameMap()[w.key] case final word? when w.value is int && (w.value as int) > 0) word: math.min(9999, w.value as int),
-              },
-      },
+      words: _wordsFromJson(wo),
+      peeks: _wordsFromJson(j['peeks']),
       visited: {
         if (vi is List)
           for (final n in vi) ?Palace.values.asNameMap()[n],
@@ -661,7 +745,7 @@ class Game {
       hidden: [
         if (hi is List)
           for (final h in hi) ?Hidden.fromJson(h),
-      ].take(SelfHide.most).toList(),
+      ].take(SelfHide.atMost).toList(),
       nextCard: nc is int && nc >= 0 ? nc % 1000 : 0,
       diary: () {
         final list = [
@@ -676,4 +760,14 @@ class Game {
       gate: GateLock.fromJson(j['gate']),
     );
   }
+
+  static Map<String, Map<Word, int>> _wordsFromJson(dynamic wo) => {
+        if (wo is Map)
+          for (final e in wo.entries)
+            if (e.key is String && Days.parse(e.key as String) != null && e.value is Map)
+              e.key as String: {
+                for (final w in (e.value as Map).entries)
+                  if (Word.values.asNameMap()[w.key] case final word? when w.value is int && (w.value as int) > 0) word: math.min(9999, w.value as int),
+              },
+      };
 }

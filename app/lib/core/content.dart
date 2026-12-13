@@ -46,12 +46,15 @@ enum Palace {
   static const free = {Palace.home};
 }
 
-/// The ways to play.
+/// The ways to play. 少了什麼？ and 誰換位置了？ (0.2) remember the whole room, not one place;
+/// 明天還記得嗎？ (0.2, it took over 0.1's 自己藏): the child hides, 松果 asks after midnight.
 enum Mode {
   where('在哪裡？', 'mode_where', Level.small),
   what('這裡有什麼？', 'mode_what', Level.small),
+  missing('少了什麼？', 'mode_missing', Level.small),
+  swap('誰換位置了？', 'mode_swap', Level.mid),
   route('照路線走一圈', 'mode_route', Level.mid),
-  self('自己藏', 'mode_self', Level.big);
+  self('明天還記得嗎？', 'mode_self', Level.small);
 
   const Mode(this.zh, this.icon, this.from);
 
@@ -66,7 +69,10 @@ enum Mode {
   bool forLevel(Level l) => l.index >= from.index;
 
   /// In the free version.
-  static const free = {Mode.where, Mode.what};
+  static const free = {Mode.where, Mode.what, Mode.missing};
+
+  /// Played in one room with everything in sight first (the whole picture is remembered).
+  bool get whole => this == missing || this == swap;
 }
 
 /// The position words, in the order children learn them (docs/design.md 「方位詞」).
@@ -108,11 +114,45 @@ class Door {
   final double x, y, w, h;
 }
 
+/// 一樣家具兩個地方 (0.2, 中 and 大): a piece's second place, with its own word (a bed's 下面, a
+/// table's 上面), its thing and, when both places are used in a round, where a finger touches each
+/// ([hit] this one, [first] the piece's own place). In room units from the slot point.
+class Second {
+  const Second(this.word, {required this.thing, required this.hit, required this.first});
+
+  final Word word;
+  final (double, double, double) thing;
+  final (double, double, double, double) hit;
+  final (double, double, double, double) first;
+}
+
+/// 牆上的位置 (0.2, only at 大): a room's fifth place, up on the wall (a shelf, a frame, a clock, a
+/// branch, a lantern, a big bubble). Drawn at every level; in room units (not from a slot).
+class WallPlace {
+  const WallPlace(this.zh, this.word, {required this.art, required this.box, required this.thing, required this.hit, this.before = false});
+
+  final String zh;
+  final Word word;
+
+  /// Its picture under assets/art/, without .svg, and where it goes (x, y, w, h).
+  final String art;
+  final (double, double, double, double) box;
+  final (double, double, double) thing;
+  final (double, double, double, double) hit;
+
+  /// The thing is drawn before the picture (behind a frame, in a bubble).
+  final bool before;
+}
+
+/// Where a room's weather shows (四季和天氣, 0.2): through its windows (indoors), the whole sky
+/// (outdoors), or nowhere (under the sea).
+enum Sky { indoor, outdoor, sea }
+
 /// One piece of furniture, one hiding place. Every place is in room units (a room is 400 x 300),
 /// from the slot point: the slot's centre on the floor line.
 class FurnitureData {
   const FurnitureData(this.id, this.zh, this.word,
-      {required this.art, required this.thing, required this.hit, required this.layers, this.door, this.cold = false, this.wet = false, this.plain = false, this.side = 0, this.lip = false});
+      {required this.art, required this.thing, required this.hit, required this.layers, this.door, this.cold = false, this.wet = false, this.plain = false, this.side = 0, this.lip = false, this.second});
 
   final String id;
   final String zh;
@@ -140,14 +180,18 @@ class FurnitureData {
   /// Inside, behind a front with no door (a basket): the top of the thing shows.
   final bool lip;
 
+  /// A second place (中 and 大), or null.
+  final Second? second;
+
   bool get hasDoor => door != null;
 }
 
 FurnitureData furniture(String id) => furnitureData[id]!;
 
-/// A room: its name, its background picture and the furniture in slots 1 to 4.
+/// A room: its name, its background picture, the furniture in slots 1 to 4, its place on the wall
+/// and where its weather shows.
 class RoomPlan {
-  const RoomPlan(this.id, this.zh, this.bg, this.furniture);
+  const RoomPlan(this.id, this.zh, this.bg, this.furniture, {this.wall, this.sky = Sky.indoor, this.windows = const []});
 
   final String id;
   final String zh;
@@ -155,8 +199,16 @@ class RoomPlan {
   /// Under assets/art/, without .svg.
   final String bg;
   final List<String> furniture;
+  final WallPlace? wall;
+  final Sky sky;
 
-  RoomPlan withFurniture(List<String> f) => RoomPlan(id, zh, bg, List.unmodifiable(f));
+  /// The glass of its windows (x, y, w, h): indoors the weather shows there.
+  final List<(double, double, double, double)> windows;
+
+  /// Its style's folder (box, balloon, stitch).
+  String get style => bg.split('/').first;
+
+  RoomPlan withFurniture(List<String> f) => RoomPlan(id, zh, bg, List.unmodifiable(f), wall: wall, sky: sky, windows: windows);
 
   bool same(RoomPlan o) => id == o.id && furniture.length == o.furniture.length && [for (var i = 0; i < furniture.length; i++) furniture[i] == o.furniture[i]].every((x) => x);
 }
@@ -165,6 +217,69 @@ class RoomPlan {
 const slotX = [62.0, 154.0, 246.0, 338.0];
 const floorY = 268.0;
 const roomW = 400.0, roomH = 300.0;
+
+/// The places of a room, by number: 0 to 3 the furniture in slots 1 to 4, [wallPlace] the place on
+/// the wall (大), 5 to 8 the second place of the furniture in slots 1 to 4 (中 and 大).
+const wallPlace = 4;
+const secondPlace = 5;
+
+/// The slot of place [p] (null: the wall).
+int? slotOf(int p) => p < wallPlace ? p : (p >= secondPlace && p < secondPlace + 4 ? p - secondPlace : null);
+
+bool isSecond(int p) => p >= secondPlace;
+
+/// One place to hide in, whatever it is (a piece of furniture, its second place, the wall), in
+/// room units: what 松果 calls it, its word, where its thing goes.
+class HidePlace {
+  const HidePlace(this.index, this.zh, this.word, {required this.thing, this.hasDoor = false, this.cold = false, this.wet = false, this.plain = false, this.side = 0, this.before = false});
+
+  final int index;
+  final String zh;
+  final Word word;
+
+  /// The thing's centre and size (room units).
+  final (double, double, double) thing;
+  final bool hasDoor;
+  final bool cold, wet, plain;
+  final int side;
+
+  /// The thing is drawn before the picture (under, behind; in a bubble).
+  final bool before;
+}
+
+/// Place [p] of [room], or null if it has none (no wall, no second place there).
+HidePlace? placeIn(RoomPlan room, int p) {
+  if (p == wallPlace) {
+    final w = room.wall;
+    if (w == null) return null;
+    return HidePlace(p, w.zh, w.word, thing: w.thing, before: w.before);
+  }
+  final s = slotOf(p);
+  if (s == null || s >= room.furniture.length) return null;
+  final f = furniture(room.furniture[s]);
+  if (isSecond(p)) {
+    final sec = f.second;
+    if (sec == null) return null;
+    final (x, y, size) = sec.thing;
+    return HidePlace(p, f.zh, sec.word, thing: (slotX[s] + x, floorY + y, size), plain: f.plain, before: sec.word == Word.under || sec.word == Word.behind);
+  }
+  final (x, y, size) = f.thing;
+  return HidePlace(p, f.zh, f.word, thing: (slotX[s] + x, floorY + y, size), hasDoor: f.hasDoor, cold: f.cold, wet: f.wet, plain: f.plain, side: f.side, before: f.word == Word.under || f.word == Word.behind);
+}
+
+/// Where a finger touches place [p] of [room] (room units), given the places in use there
+/// ([layout]: a piece with both places in use is touched in two halves).
+(double, double, double, double)? hitOf(RoomPlan room, int p, Set<int> layout) {
+  if (p == wallPlace) return room.wall?.hit;
+  final s = slotOf(p);
+  if (s == null || s >= room.furniture.length) return null;
+  final f = furniture(room.furniture[s]);
+  (double, double, double, double) at((double, double, double, double) h) => (slotX[s] + h.$1, floorY + h.$2, h.$3, h.$4);
+  final sec = f.second;
+  if (isSecond(p)) return sec == null ? null : at(sec.hit);
+  if (sec != null && layout.contains(secondPlace + s)) return at(sec.first);
+  return at(f.hit);
+}
 
 /// A thing to remember. [group]: things alike (two kinds of ball) are never in one round. [sound]:
 /// its own little sound. [palace]: one of a palace's own things (null: anywhere).
