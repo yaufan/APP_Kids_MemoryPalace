@@ -3,7 +3,7 @@ description: "記憶小宮殿：2 歲半～6 歲在好玩的房子裡練記東�
 publish_to: 'none'
 
 # The version (also in lib/app/version.dart and CHANGELOG.md; test/version_test.dart checks they agree).
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ^3.13.7

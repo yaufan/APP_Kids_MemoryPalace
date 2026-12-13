@@ -48,7 +48,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       if (at == '/parent') return ParentPass.take() ? null : '/';
       if (at == '/rest' || at == '/hello') return null;
       final g = ref.read(gameProvider);
-      if (at == '/ask') return g.toAsk().isEmpty ? '/' : null;
+      if (at == '/ask') return g.toAsk(ref.read(clockProvider)()).isEmpty ? '/' : null;
       final play = playOf(at);
       // A palace or a way to play a parent turned off (or in the full version only, or not for
       // this age) never opens.
@@ -185,26 +185,21 @@ class _RestGuardState extends ConsumerState<RestGuard> {
     if (gone >= RestGuard.awayIsRest) {
       ref.read(sessionStartProvider.notifier).restart();
       if (_parentSince != null) _parentSince = now;
-      _openedAgain(now);
-      return;
-    }
-    if (gone.isNegative) {
+    } else if (gone.isNegative) {
       _clockBack(gone);
     } else {
       _moveSitting(gone);
     }
+    _recall(now);
   }
 
-  /// Back after ten minutes or more is opening the app again (the phone
-  /// often keeps it in the background overnight): what the child hid itself
-  /// is asked about now on the map, or the next time the map shows
-  /// (docs/design.md 「自己藏」).
-  void _openedAgain(DateTime now) {
-    final once = ref.read(onceProvider)..remove('recall');
-    final g = ref.read(gameProvider);
+  /// 明天還記得嗎？: what the child hid on an earlier day is asked about the first time the map
+  /// shows after midnight, also when the phone kept the app in the background overnight
+  /// (docs/design.md 「明天還記得嗎？」). Hiding not asked within three days is let go.
+  void _recall(DateTime now) {
     final router = ref.read(routerProvider);
-    if (router.state.matchedLocation != '/' || parentGateShowing.value > 0 || g.resting(now) || g.toAsk().isEmpty) return;
-    once.add('recall');
+    if (router.state.matchedLocation != '/' || parentGateShowing.value > 0) return;
+    if (!askNow(ref, now)) return;
     router.go('/ask');
   }
 
@@ -323,4 +318,15 @@ class _RestGuardState extends ConsumerState<RestGuard> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// Whether 松果 asks about what the child hid now: there is something to ask, the child is not
+/// resting, and it was not asked yet today (once a day, the first time the map shows). Marks it
+/// asked, and lets go of what is too old to ask.
+bool askNow(WidgetRef ref, DateTime now) {
+  // (Hidden things not asked within three days are let go here.)
+  if (ref.read(gameProvider) case final g when !identical(g.forgetOld(now), g)) ref.read(gameProvider.notifier).change((g) => g.forgetOld(now));
+  final g = ref.read(gameProvider);
+  if (g.resting(now) || g.toAsk(now).isEmpty) return false;
+  return ref.read(onceProvider).add('recall-${Days.key(now)}');
 }

@@ -11,6 +11,7 @@ import '../../core/content.dart';
 import '../../core/game.dart';
 import '../../core/providers.dart';
 import '../../core/rounds.dart';
+import '../../core/seasons.dart';
 import '../../core/sounds.dart';
 import '../../core/speech.dart';
 import 'room_view.dart';
@@ -20,8 +21,10 @@ enum Phase { hiding, remember, dark, hunt, cheer, card, end }
 /// One round in a palace (docs/design.md 「畫面和玩法」): 松果 hides the things one by one, each with
 /// a picture and a line; the child presses 「記住了！」; the lights go out and the doors close; then
 /// the child finds them again: 在哪裡？ (touch the place), 這裡有什麼？ (a place lights up: choose
-/// the picture), 照路線走一圈 (stop by stop, bring each thing back in order) or 自己藏 (the child
-/// hides, 松果 asks next time). A miss is never wrong: the right door opens a crack.
+/// the picture), 照路線走一圈 (stop by stop, bring each thing back in order), 少了什麼？ and 誰換位置
+/// 了？ (the whole room is looked at, the lights blink, something is gone or two things changed
+/// places) or 明天還記得嗎？ (the child hides, 松果 asks after midnight). A miss is never wrong: the
+/// right door opens a crack, or the 剛剛 picture shows.
 class PlayScreen extends ConsumerStatefulWidget {
   const PlayScreen({super.key, required this.palace, required this.mode});
 
@@ -35,7 +38,12 @@ class PlayScreen extends ConsumerStatefulWidget {
 class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
   late Round round;
   Hunt? hunt;
+  WholeHunt? whole;
   SelfHide? self;
+
+  /// 偷看一下 in 少了什麼？ and 誰換位置了？: the 剛剛 picture is showing.
+  bool showBefore = false;
+  late final Weather weather = weatherFor(ref.read(gameProvider).settings.seasons, ref.read(clockProvider)());
   var phase = Phase.hiding;
 
   /// The room on screen (an index into round.rooms).
@@ -88,6 +96,8 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
     _said.clear();
     _placed = 0;
     hunt = null;
+    whole = null;
+    showBefore = false;
     self = null;
     _revealing = null;
     _selected = null;
@@ -95,11 +105,14 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
     _mood = 'smile';
     if (mode == Mode.self) {
       final r = rng.nextInt(rooms.length);
-      round = Round(palace: palace, mode: mode, level: g.settings.level, rooms: rooms, placements: const [], leftRight: g.settings.sayLeftRight);
-      self = SelfHide(palace: palace, rooms: rooms, room: r, tray: pickThings(rng, SelfHide.most, palace, exclude: {for (final h in g.hidden) h.thing}));
+      final level = g.settings.level;
+      final places = {...RoomView.plain(rooms[r]), if (level == Level.big && rooms[r].wall != null) wallPlace};
+      final most = g.countFor(mode);
+      round = Round(palace: palace, mode: mode, level: level, rooms: rooms, placements: const [], layouts: {r: places}, leftRight: g.settings.sayLeftRight);
+      self = SelfHide(palace: palace, rooms: rooms, room: r, most: most, places: places, tray: pickThings(rng, most + 1, palace, exclude: {for (final h in g.hidden) h.thing}));
       shownRoom = r;
-      for (var s = 0; s < rooms[r].furniture.length; s++) {
-        looks[Spot(r, s)] = const SpotLook(door: DoorState.closed);
+      for (final p in places) {
+        looks[Spot(r, p)] = const SpotLook(door: DoorState.closed);
       }
     } else {
       round = buildRound(
@@ -145,7 +158,7 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
 
   void _setLook(Spot s, SpotLook Function(SpotLook l) f) => looks[s] = f(_look(s));
 
-  FurnitureData _f(Spot s) => round.placeOf(s);
+  HidePlace _f(Spot s) => round.placeOf(s);
 
   void _show(int room) {
     if (room == shownRoom) return;
@@ -157,7 +170,12 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
 
   void _start() {
     if (mode == Mode.self) {
-      _say(Strings.selfIntro);
+      _say(self!.most > 1 ? Strings.selfIntroMany : Strings.selfIntro);
+      return;
+    }
+    if (mode.whole) {
+      final said = _say(mode == Mode.swap ? Strings.lookSwapIntro : Strings.lookIntro);
+      _then(const Duration(milliseconds: 1200), () => _show1(0), after: said);
       return;
     }
     final said = _say(mode == Mode.route ? Strings.routeIntro : Strings.hideIntro);
@@ -207,9 +225,206 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
     _then(const Duration(milliseconds: 1600), () => _hide(i + 1), after: said);
   }
 
+  /// 少了什麼？ and 誰換位置了？: everything comes out one by one, with its name.
+  void _show1(int i) {
+    if (i >= round.placements.length) {
+      setState(() => phase = Phase.remember);
+      _say(Strings.rememberAsk, mood: 'smile');
+      return;
+    }
+    final p = round.placements[i];
+    _sfx('place');
+    _sfx(p.thing.sound);
+    setState(() {
+      _placed = i + 1;
+      _setLook(p.spot, (l) => l.copyWith(thing: p.thing, pose: Pose.none, door: DoorState.open, show: Show.shown, hop: l.hop + 1));
+    });
+    final said = _say(Say.one(p.thing), holding: p.thing.picture);
+    _then(const Duration(milliseconds: 800), () => _show1(i + 1), after: said);
+  }
+
+  /// 少了什麼？ and 誰換位置了？ after 「記住了！」: the lights blink off; when they come back on,
+  /// one thing is gone, or two have changed places.
+  void _blink() {
+    _sfx('dim');
+    setState(() {
+      phase = Phase.dark;
+      _holding = null;
+      for (final p in round.placements) {
+        _setLook(p.spot, (l) => l.copyWith(show: Show.hidden));
+      }
+    });
+    final said = _say(Strings.blink, mood: 'smile');
+    _then(const Duration(milliseconds: 1800), () {
+      final r = round;
+      _sfx('lights_on');
+      setState(() {
+        phase = Phase.hunt;
+        whole = WholeHunt(r);
+        for (final p in r.placements) {
+          _setLook(p.spot, (l) => l.copyWith(thing: p.thing, show: Show.shown));
+        }
+        if (r.mode == Mode.missing) {
+          _setLook(r.placements[r.gone!].spot, (l) => l.copyWith(clearThing: true, show: Show.hidden));
+        } else {
+          final (a, b) = r.swapped!;
+          final pa = r.placements[a], pb = r.placements[b];
+          _setLook(pa.spot, (l) => l.copyWith(thing: pb.thing, hop: l.hop + 1));
+          _setLook(pb.spot, (l) => l.copyWith(thing: pa.thing, hop: l.hop + 1));
+        }
+      });
+      if (r.mode == Mode.swap) _sfx('swap');
+      _say(r.mode == Mode.missing ? Strings.missingAsk : Strings.swapAsk);
+    }, after: said);
+  }
+
+  /// 剛剛: the room as it was, for a moment (偷看一下).
+  void _peekBefore() {
+    _sfx('crack');
+    setState(() => showBefore = true);
+    final said = _say(Strings.peekBefore, mood: 'oops', keepHolding: true);
+    _then(const Duration(milliseconds: 3200), () => setState(() => showBefore = false), after: said);
+  }
+
+  /// A place touched while finding the whole room (少了什麼？ at 大, 誰換位置了？).
+  void _wholeTap(Spot s) {
+    final w = whole!;
+    final o = w.tap(s);
+    final r = round;
+    if (r.mode == Mode.missing) {
+      final g = w.gone;
+      switch (o) {
+        case Outcome.right:
+          _wholeDone();
+        case Outcome.clue:
+          _sfx('wobble');
+          setState(() => _setLook(s, (l) => l.copyWith(wiggle: l.wiggle + 1)));
+          _say(Strings.hmm, mood: 'oops', keepHolding: true);
+        default:
+          _sfx('wobble');
+          _sfx('crack');
+          setState(() {
+            _setLook(s, (l) => l.copyWith(wiggle: l.wiggle + 1));
+            _setLook(g.spot, (l) => l.copyWith(glow: true));
+          });
+          _say(Strings.wasHere, mood: 'oops', keepHolding: true);
+      }
+      return;
+    }
+    switch (o) {
+      case Outcome.right:
+        final i = w.swapFound.last;
+        final p = r.placements[i];
+        final shown = _look(p.spot).thing ?? p.thing;
+        _sfx('found');
+        _sfx(shown.sound);
+        setState(() => _setLook(p.spot, (l) => l.copyWith(glow: true, hop: l.hop + 1)));
+        if (w.done) {
+          _next?.cancel();
+          _wholeDone();
+        } else {
+          _say('${Say.swapOne(shown)}${Strings.swapMore}', mood: 'happy');
+        }
+      case Outcome.clue:
+        _sfx('wobble');
+        _sfx('huh');
+        final (a, b) = r.swapped!;
+        setState(() {
+          _setLook(s, (l) => l.copyWith(wiggle: l.wiggle + 1));
+          for (final i in [a, b]) {
+            if (!w.swapFound.contains(i)) _setLook(r.placements[i].spot, (l) => l.copyWith(hop: l.hop + 1));
+          }
+        });
+        _say(Strings.swapClue, mood: 'oops');
+      case Outcome.peek:
+        _sfx('wobble');
+        setState(() => _setLook(s, (l) => l.copyWith(wiggle: l.wiggle + 1)));
+        _peekBefore();
+      default:
+        _sfx('wobble');
+        setState(() => _setLook(s, (l) => l.copyWith(wiggle: l.wiggle + 1)));
+        _say(_look(s).thing != null && !w.swapFound.any((i) => r.placements[i].spot == s) ? Strings.notMoved : Strings.hmm, mood: 'oops');
+    }
+  }
+
+  /// A picture chosen in 少了什麼？.
+  void _wholePick(Thing t) {
+    final w = whole!;
+    final o = w.pick(t.id);
+    final g = w.gone;
+    switch (o) {
+      case Outcome.right:
+        _wholeDone();
+      case Outcome.rightStop:
+        // 大: and where was it?
+        _sfx('found');
+        _sfx(t.sound);
+        setState(() {
+          _flipped.clear();
+          for (final p in round.layoutOf(g.spot.room)) {
+            _setLook(Spot(g.spot.room, p), (l) => l.copyWith(ring: l.thing == null));
+          }
+        });
+        _say('${Say.missingFound(t)}${Say.wasWhere(t)}', mood: 'happy', holding: t.picture);
+      case Outcome.clue:
+        _sfx('wobble');
+        _sfx('huh');
+        setState(() {
+          _flipped.add(t.id);
+          _setLook(g.spot, (l) => l.copyWith(glow: true));
+        });
+        _say('${Say.notHere(t)}${Strings.missingClue}', mood: 'oops');
+      case Outcome.peek:
+        _sfx('wobble');
+        setState(() => _flipped.add(t.id));
+        _peekBefore();
+      default:
+        _sfx('wobble');
+        setState(() => _flipped.add(t.id));
+        _say(Strings.hmm, mood: 'oops');
+    }
+  }
+
+  /// Everything back where it was: the thing gone comes back, the two swapped go home.
+  void _wholeDone() {
+    final r = round;
+    final w = whole!;
+    _next?.cancel();
+    _sfx('found');
+    late Future<void> said;
+    setState(() {
+      showBefore = false;
+      _clearMarks();
+      _flipped.clear();
+    });
+    if (r.mode == Mode.missing) {
+      final g = w.gone;
+      final word = r.wordAt(g.spot);
+      _sfx(g.thing.sound);
+      setState(() => _setLook(g.spot, (l) => l.copyWith(thing: g.thing, show: Show.shown, hop: l.hop + 1, word: word)));
+      _said.add(word);
+      said = _say('${Say.missingFound(g.thing)}${Say.backTo(g.thing, _f(g.spot), word)}', mood: 'happy', holding: g.thing.picture);
+    } else {
+      final (a, b) = r.swapped!;
+      final pa = r.placements[a], pb = r.placements[b];
+      _sfx('swap');
+      setState(() {
+        _setLook(pa.spot, (l) => l.copyWith(thing: pa.thing, hop: l.hop + 1, glow: false));
+        _setLook(pb.spot, (l) => l.copyWith(thing: pb.thing, hop: l.hop + 1, glow: false));
+      });
+      _said.addAll([r.wordAt(pa.spot), r.wordAt(pb.spot)]);
+      said = _say(Say.swapBack(pa.thing, pb.thing), mood: 'happy');
+    }
+    _then(const Duration(milliseconds: 1600), _finish, after: said);
+  }
+
   /// 「記住了！」: the lights go out, the doors close one by one.
   void remembered() {
     if (phase != Phase.remember) return;
+    if (mode.whole) {
+      _blink();
+      return;
+    }
     _sfx('dim');
     setState(() {
       phase = Phase.dark;
@@ -249,8 +464,8 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
   }
 
   void _ringRoom(int room) {
-    for (var s = 0; s < round.rooms[room].furniture.length; s++) {
-      _setLook(Spot(room, s), (l) => l.copyWith(ring: true));
+    for (final p in round.layoutOf(room)) {
+      _setLook(Spot(room, p), (l) => l.copyWith(ring: true));
     }
   }
 
@@ -285,7 +500,7 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
           setState(() => _setLook(p.spot, (l) => l.copyWith(glow: true)));
           _say(Say.stop(h.current!, _f(p.spot)));
         }
-      case Mode.self:
+      case Mode.self || Mode.missing || Mode.swap:
         break;
     }
   }
@@ -301,7 +516,11 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
         final p = round.placements[i];
         _sfx(p.thing.sound);
         setState(() => _setLook(s, (l) => l.copyWith(hop: l.hop + 1)));
-        _say(Say.hidden(p.thing, _f(s), round.wordAt(s), p.pose), holding: p.thing.picture);
+        _say(mode.whole ? Say.one(p.thing) : Say.hidden(p.thing, _f(s), round.wordAt(s), p.pose), holding: p.thing.picture);
+      case Phase.hunt when mode.whole:
+        final w = whole;
+        if (w == null || w.done) return;
+        if (mode == Mode.swap || w.needPlace) _wholeTap(s);
       case Phase.hunt:
         final h = hunt!;
         if (_revealing != null) return;
@@ -315,6 +534,11 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
 
   /// A picture chosen (這裡有什麼？, the route's tray).
   void pick(Thing t) {
+    if (mode == Mode.missing) {
+      final w = whole;
+      if (phase == Phase.hunt && w != null && !w.done && !w.needPlace && !_flipped.contains(t.id)) _wholePick(t);
+      return;
+    }
     final h = hunt;
     if (phase != Phase.hunt || h == null || _revealing != null || _flipped.contains(t.id)) return;
     _outcome(h.pick(t.id), null, picked: t);
@@ -405,9 +629,23 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
   }
 
   void _finish() {
-    final h = hunt!;
     final now = ref.read(clockProvider)();
-    ref.read(gameProvider.notifier).change((g) => g.finished(palace, mode, round.placements.length, h.peeked.length, _said, now));
+    if (mode.whole) {
+      final w = whole!;
+      ref.read(gameProvider.notifier).change((g) => g.finished(palace, mode, round.placements.length, w.peeked ? 1 : 0, _said, now));
+      _busy.end(this);
+      _sfx('done');
+      setState(() {
+        phase = Phase.cheer;
+        _party++;
+      });
+      final said = _say(mode == Mode.missing ? Strings.missingDone : Strings.swapDone, mood: 'happy');
+      _then(const Duration(milliseconds: 2200), _afterCheer, after: said);
+      return;
+    }
+    final h = hunt!;
+    final peekedWords = [for (final i in h.peeked) round.wordAt(round.placements[i].spot)];
+    ref.read(gameProvider.notifier).change((g) => g.finished(palace, mode, round.placements.length, h.peeked.length, _said, now, peeked: peekedWords));
     _busy.end(this);
     _sfx('done');
     _sfx('dim');
@@ -466,7 +704,7 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
   void _selfDrop(Thing t, Offset global) {
     final box = _roomKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null) return;
-    final slot = RoomView.slotAt(round.rooms[shownRoom], box.globalToLocal(global), box.size.width);
+    final slot = RoomView.placeAt(round.rooms[shownRoom], box.globalToLocal(global), box.size.width, layout: self?.places);
     _selected = t;
     if (slot != null) _selfPut(slot);
   }
@@ -503,7 +741,7 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
     final now = ref.read(clockProvider)();
     final room = round.rooms[sh.room];
     ref.read(gameProvider.notifier).change((g) => g
-        .hide(palace, room.id, [for (final e in sh.placed.entries) (e.key, room.furniture[e.key], e.value.id)], now)
+        .hide(palace, room.id, [for (final e in sh.placed.entries) (e.key, e.key == wallPlace ? '' : room.furniture[e.key], e.value.id)], now)
         .finished(palace, mode, sh.placed.length, 0, _said, now));
     _busy.end(this);
     _then(const Duration(milliseconds: 1600), () {
@@ -521,14 +759,14 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
 
   bool get playing => phase == Phase.hiding || phase == Phase.remember || phase == Phase.dark || phase == Phase.hunt;
 
-  double get _dark => phase == Phase.dark || phase == Phase.hunt ? 1 : 0;
+  double get _dark => phase == Phase.dark || (phase == Phase.hunt && !mode.whole) ? 1 : 0;
 
   @override
   Widget build(BuildContext context) {
     final rooms = round.rooms;
     final room = rooms[shownRoom];
     final used = mode == Mode.self ? [shownRoom] : round.roomsUsed;
-    final dark = phase == Phase.dark || phase == Phase.hunt;
+    final dark = _dark > 0;
     return WithMusic(
       music: Music.of(palace, dark: dark),
       child: Scaffold(
@@ -554,12 +792,19 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
                         padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
                         child: SizedBox(
                           key: _roomKey,
-                          child: RoomView(
-                            room: room,
-                            looks: {for (final e in looks.entries) if (e.key.room == shownRoom) e.key.slot: e.value},
-                            dark: _dark,
-                            onTap: tapSpot,
-                          ),
+                          child: Stack(children: [
+                            RoomView(
+                              room: room,
+                              looks: {for (final e in looks.entries) if (e.key.room == shownRoom) e.key.slot: e.value},
+                              layout: round.layoutOf(shownRoom),
+                              dark: _dark,
+                              weather: weather,
+                              onTap: tapSpot,
+                            ),
+                            // 剛剛 pops up over the room like a photo (the pictures below stay put,
+                            // so a short phone or a tablet never pushes them off the screen).
+                            if (showBefore) Positioned.fill(child: IgnorePointer(child: Center(child: FractionallySizedBox(widthFactor: .74, child: _beforePicture())))),
+                          ]),
                         ),
                       ),
                       if (playing) const SizedBox(key: ValueKey('playing')),
@@ -620,7 +865,8 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
 
   /// 要記住 (while hiding), 找回來 (finding), 帶回來了 (the route's basket).
   Widget _row() {
-    if (mode == Mode.self) return const SizedBox(height: 4);
+    // (少了什麼？ and 誰換位置了？ remember the room itself: a row of the things would tell.)
+    if (mode == Mode.self || mode.whole) return const SizedBox(height: 4);
     final n = round.placements.length;
     final h = hunt;
     final finding = h != null;
@@ -678,6 +924,10 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
       action = Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
         for (final t in left) ThingCard(thing: t, size: left.length > 4 ? 70 : 86, flipped: _flipped.contains(t.id), drag: drag, onPick: () => pick(t)),
       ]);
+    } else if (mode == Mode.missing && phase == Phase.hunt && whole != null && !whole!.needPlace && !whole!.done) {
+      action = Wrap(spacing: 12, children: [
+        for (final t in round.choices.first) ThingCard(thing: t, size: round.choices.first.length > 2 ? 98 : 112, flipped: _flipped.contains(t.id), onPick: () => pick(t)),
+      ]);
     } else if (mode == Mode.self && phase == Phase.hiding && self != null) {
       final left = self!.left;
       action = Wrap(spacing: 10, alignment: WrapAlignment.center, children: [
@@ -688,6 +938,28 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
       says,
       if (action != null) Expanded(child: Center(child: SingleChildScrollView(child: action))),
     ]);
+  }
+
+  /// 剛剛: a small picture of the room as it was (偷看一下 in 少了什麼？ and 誰換位置了？).
+  Widget _beforePicture() {
+    final r = round;
+    final room = r.rooms[shownRoom];
+    return PopIn(
+      child: Container(
+        key: const ValueKey('before'),
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+        decoration: softBox(Inks.white, radius: 18),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text(Strings.before, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Inks.inkSoft)),
+          RoomView(
+            room: room,
+            layout: r.layoutOf(shownRoom),
+            weather: weather,
+            looks: {for (final p in r.placements) if (p.spot.room == shownRoom) p.spot.slot: SpotLook(thing: p.thing, door: DoorState.open, show: Show.shown)},
+          ),
+        ]),
+      ),
+    );
   }
 
   Widget _cardPanel(LifeCard card) => Panel(
@@ -724,7 +996,7 @@ class PlayScreenState extends ConsumerState<PlayScreen> with HushOnLeave {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Bob(child: Squirrel(size: 90, mood: 'happy')),
           const SizedBox(height: 6),
-          Text(mode == Mode.self ? Strings.selfDone : Strings.allFound, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, height: 1.4)),
+          Text(switch (mode) { Mode.self => Strings.selfDone, Mode.missing => Strings.missingDone, Mode.swap => Strings.swapDone, _ => Strings.allFound }, textAlign: TextAlign.center, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, height: 1.4)),
           const SizedBox(height: 14),
           PillButton(label: Strings.playAgain, color: Inks.orange, icon: Icons.replay_rounded, expand: true, onTap: _again),
           const SizedBox(height: 10),

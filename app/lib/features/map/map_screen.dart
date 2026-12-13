@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/app.dart';
 import '../../app/map_layout.dart';
 import '../../app/strings.dart';
 import '../../app/theme.dart';
@@ -16,8 +17,8 @@ import '../parent/parent_gate.dart';
 /// The map (docs/design.md 「地圖（首頁）」): the six palaces along a little road, 松果 asking where
 /// to hide things today, the parent's lock. A palace in the full version shows a closed door: 松果
 /// only says 「這裡還沒開門喔」 (never a shop). A palace played has a nut at its door. Touching a
-/// palace shows its ways to play. The first time the map shows after the app opens, 松果 asks about
-/// what the child hid itself last time (docs/design.md 「自己藏」).
+/// palace shows its ways to play. The first time the map shows on a new day, 松果 asks about what
+/// the child hid on an earlier day (docs/design.md 「明天還記得嗎？」).
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({super.key});
 
@@ -37,8 +38,8 @@ class _MapScreenState extends ConsumerState<MapScreen> with HushOnLeave {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final once = ref.read(onceProvider);
-      // Only the next time the app opens (this is the first map of this run).
-      if (once.add('recall') && ref.read(gameProvider).toAsk().isNotEmpty) {
+      // The first map of a new day asks about what was hidden on an earlier day.
+      if (askNow(ref, ref.read(clockProvider)())) {
         once.add('hello');
         context.go('/ask');
         return;
@@ -163,6 +164,8 @@ class _MapScreenState extends ConsumerState<MapScreen> with HushOnLeave {
   Widget _modes(Palace p) {
     final s = ref.read(gameProvider).settings;
     final modes = [for (final m in Mode.values) if (s.modeOn(m)) m];
+    // (Six ways to play fit three in a row on a tablet, two on a phone.)
+    final many = modes.length > 4;
     return Panel(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Row(children: [
@@ -184,13 +187,13 @@ class _MapScreenState extends ConsumerState<MapScreen> with HushOnLeave {
               child: Pressable(
                 onTap: () => context.go('/${p.name}/${m.name}'),
                 child: Container(
-                  width: 132,
-                  padding: const EdgeInsets.all(10),
+                  width: many ? 120 : 132,
+                  padding: EdgeInsets.all(many ? 8 : 10),
                   decoration: softBox(Inks.white, radius: 22),
                   child: Column(children: [
-                    SizedBox(width: 76, height: 76, child: Art('ui/${m.icon}')),
+                    SizedBox(width: many ? 64 : 76, height: many ? 64 : 76, child: Art('ui/${m.icon}')),
                     const SizedBox(height: 4),
-                    Text(m.zh, textAlign: TextAlign.center, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                    Text(m.zh, textAlign: TextAlign.center, style: TextStyle(fontSize: many ? 16 : 17, fontWeight: FontWeight.w700)),
                   ]),
                 ),
               ),

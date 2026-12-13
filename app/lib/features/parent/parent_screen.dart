@@ -9,7 +9,9 @@ import '../../app/widgets.dart';
 import '../../core/content.dart';
 import '../../core/game.dart';
 import '../../core/providers.dart';
+import '../../core/seasons.dart';
 import '../play/room_view.dart';
+import 'grow_page.dart';
 
 /// Parent mode (after the gate, docs/design.md 「家長模式」): the level, the play time (with the 國健署
 /// advice), how many things, the ways to play and the palaces, silly pictures, 左邊右邊, the cards,
@@ -24,13 +26,18 @@ class ParentScreen extends ConsumerStatefulWidget {
 
 class _ParentScreenState extends ConsumerState<ParentScreen> {
   var _arranging = false;
+  var _growing = false;
 
   void _home() => context.go('/');
 
   @override
   Widget build(BuildContext context) => BackKey(
-        onBack: () => _arranging ? setState(() => _arranging = false) : _home(),
-        child: _arranging ? HomeArranger(onDone: () => setState(() => _arranging = false)) : _settings(),
+        onBack: () => _arranging || _growing ? setState(() => _arranging = _growing = false) : _home(),
+        child: _arranging
+            ? HomeArranger(onDone: () => setState(() => _arranging = false))
+            : _growing
+                ? GrowPage(onDone: () => setState(() => _growing = false))
+                : _settings(),
       );
 
   Widget _settings() {
@@ -110,7 +117,9 @@ class _ParentScreenState extends ConsumerState<ParentScreen> {
           const SizedBox(height: 10),
           Text(Strings.today(g.log(now).seconds ~/ 60), style: const TextStyle(fontSize: 16)),
           Text(Strings.visited([for (final p in Palace.values) if (g.visited.contains(p)) p]), style: const TextStyle(fontSize: 16)),
-          if (g.toAsk().isNotEmpty) Text(Strings.pending(g.toAsk().length), style: const TextStyle(fontSize: 16)),
+          if (g.toAsk(now).isNotEmpty) Text(Strings.pending(g.toAsk(now).length), style: const TextStyle(fontSize: 16)),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(key: const ValueKey('grow'), onPressed: () => setState(() => _growing = true), icon: const Icon(Icons.show_chart_rounded), label: const Text(Strings.growButton)),
         ]),
         section(Strings.levelTitle, [
           chips(Level.values, s.level, Strings.levelLine, (v) => game.settings((x) => x.copyWith(level: v)), 'level'),
@@ -175,6 +184,11 @@ class _ParentScreenState extends ConsumerState<ParentScreen> {
           ]),
           const SizedBox(height: 10),
           OutlinedButton.icon(key: const ValueKey('arrange'), onPressed: () => setState(() => _arranging = true), icon: const Icon(Icons.home_work_rounded), label: const Text(Strings.arrangeButton)),
+        ]),
+        section(Strings.seasonsTitle, key: const ValueKey('seasons'), [
+          chips(Seasons.values, s.seasons, (v) => v.zh, (v) => game.settings((x) => x.copyWith(seasons: v)), 'seasons'),
+          const SizedBox(height: 10),
+          Text('${Strings.seasonsNote}${s.seasons == Seasons.auto ? Strings.seasonsToday(weatherFor(s.seasons, now)) : ''}', style: note),
         ]),
         section(Strings.helpTitle, [
           toggle(Strings.silly, s.silly, (v) => game.settings((x) => x.copyWith(silly: v)), key: const ValueKey('silly'), note: Strings.sillyNote),

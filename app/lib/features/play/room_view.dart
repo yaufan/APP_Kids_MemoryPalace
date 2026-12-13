@@ -6,6 +6,7 @@ import '../../app/theme.dart';
 import '../../app/widgets.dart';
 import '../../core/content.dart';
 import '../../core/rounds.dart';
+import '../../core/seasons.dart';
 
 enum DoorState { closed, ajar, open }
 
@@ -48,27 +49,42 @@ class SpotLook {
       );
 }
 
-/// One room of a palace, drawn in its style (docs/art.md): the background, the furniture in its
-/// four slots, the things hiding with them, doors that close, open a crack and open, and the
-/// lights that go out ([dark] 0 to 1). Each place is touched with the first finger only.
+/// One room of a palace, drawn in its style (docs/art.md): the background and its weather, the
+/// place on the wall, the furniture in its four slots, the things hiding with them, doors that
+/// close, open a crack and open, and the lights that go out ([dark] 0 to 1). [layout]: the places
+/// in use (content.dart's numbers; null: the four pieces of furniture). Each place is touched with
+/// the first finger only.
 class RoomView extends StatelessWidget {
-  const RoomView({super.key, required this.room, required this.looks, this.dark = 0, this.onTap});
+  const RoomView({super.key, required this.room, required this.looks, this.layout, this.dark = 0, this.onTap, this.weather = Weather.sunny});
 
   final RoomPlan room;
 
-  /// Slot -> how it looks (a slot not given: an empty place, door closed).
+  /// Place -> how it looks (a place not given: empty, door closed).
   final Map<int, SpotLook> looks;
+  final Set<int>? layout;
   final double dark;
-  final void Function(int slot)? onTap;
+  final void Function(int place)? onTap;
+  final Weather weather;
+
+  static Set<int> plain(RoomPlan room) => {for (var s = 0; s < math.min(4, room.furniture.length); s++) s};
+
+  /// The places a finger can touch: every piece of furniture (one not in use is just a miss), the
+  /// second places and the wall in use.
+  static List<int> touchable(RoomPlan room, Set<int> layout) => [
+        for (var s = 0; s < math.min(4, room.furniture.length); s++) s,
+        for (final p in layout.toList()..sort())
+          if (p >= wallPlace) p,
+      ];
 
   /// The place under [local] (a point in a room [w] wide), or null.
-  static int? slotAt(RoomPlan room, Offset local, double w) {
+  static int? placeAt(RoomPlan room, Offset local, double w, {Set<int>? layout}) {
     final k = w / roomW;
-    for (var s = 0; s < room.furniture.length; s++) {
-      final f = furniture(room.furniture[s]);
-      final (x, y, hw, hh) = f.hit;
-      final r = Rect.fromLTWH((slotX[s] + x) * k, (floorY + y) * k, hw * k, hh * k).inflate(4);
-      if (r.contains(local)) return s;
+    final lay = layout ?? plain(room);
+    for (final p in touchable(room, lay).reversed) {
+      final h = hitOf(room, p, lay);
+      if (h == null) continue;
+      final r = Rect.fromLTWH(h.$1 * k, h.$2 * k, h.$3 * k, h.$4 * k).inflate(isSecond(p) || p == wallPlace ? 0 : 4);
+      if (r.contains(local)) return p;
     }
     return null;
   }
@@ -77,6 +93,8 @@ class RoomView extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         final w = box.maxWidth;
         final k = w / roomW;
+        final lay = layout ?? plain(room);
+        final n = math.min(4, room.furniture.length);
         return SizedBox(
           width: w,
           height: w * roomH / roomW,
@@ -86,22 +104,26 @@ class RoomView extends StatelessWidget {
             curve: Curves.easeInOut,
             builder: (context, d, _) => Stack(clipBehavior: Clip.none, children: [
               Positioned.fill(child: _Dim(d, Art(room.bg, fit: BoxFit.fill))),
-              for (var s = 0; s < room.furniture.length; s++) Positioned.fill(child: _Slot(slot: s, f: furniture(room.furniture[s]), look: looks[s] ?? const SpotLook(), k: k, dark: d)),
-              for (var s = 0; s < room.furniture.length; s++) ..._marks(s, furniture(room.furniture[s]), looks[s] ?? const SpotLook(), k),
+              if (shows(room, weather)) Positioned.fill(child: IgnorePointer(child: _Dim(d, _WeatherLayer(key: ValueKey('weather-${weather.name}'), room: room, weather: weather)))),
+              if (room.wall != null) Positioned.fill(child: _Wall(wall: room.wall!, look: looks[wallPlace] ?? const SpotLook(), k: k, dark: d)),
+              for (var s = 0; s < n; s++) Positioned.fill(child: _Slot(slot: s, f: furniture(room.furniture[s]), look: looks[s] ?? const SpotLook(), second: looks[secondPlace + s], k: k, dark: d)),
+              for (final p in {...lay, ...looks.keys}.toList()..sort())
+                if (placeIn(room, p) case final pl?) ..._marks(p, pl, looks[p] ?? const SpotLook(), k),
               if (onTap != null)
-                for (var s = 0; s < room.furniture.length; s++) _hit(s, furniture(room.furniture[s]), k),
+                for (final p in touchable(room, lay))
+                  if (hitOf(room, p, lay) case final h?) _hit(p, h, k),
             ]),
           ),
         );
       });
 
-  Rect _thingRect(int s, FurnitureData f, double k) {
-    final (x, y, size) = f.thing;
-    return Rect.fromCenter(center: Offset((slotX[s] + x) * k, (floorY + y) * k), width: size * k, height: size * k);
+  Rect _thingRect(HidePlace pl, double k) {
+    final (x, y, size) = pl.thing;
+    return Rect.fromCenter(center: Offset(x * k, y * k), width: size * k, height: size * k);
   }
 
-  List<Widget> _marks(int s, FurnitureData f, SpotLook look, double k) {
-    final r = _thingRect(s, f, k);
+  List<Widget> _marks(int s, HidePlace pl, SpotLook look, double k) {
+    final r = _thingRect(pl, k);
     return [
       if (look.glow)
         Positioned.fromRect(
@@ -121,21 +143,21 @@ class RoomView extends StatelessWidget {
     ];
   }
 
-  Widget _hit(int s, FurnitureData f, double k) {
-    final (x, y, w, h) = f.hit;
+  Widget _hit(int p, (double, double, double, double) h, double k) {
+    final name = placeIn(room, p)?.zh ?? '';
     return Positioned(
-      left: (slotX[s] + x) * k,
-      top: (floorY + y) * k,
-      width: w * k,
-      height: h * k,
+      left: h.$1 * k,
+      top: h.$2 * k,
+      width: h.$3 * k,
+      height: h.$4 * k,
       child: Semantics(
-        key: ValueKey('spot-$s'),
+        key: ValueKey('spot-$p'),
         container: true,
         button: true,
-        label: f.zh,
+        label: isSecond(p) || (p < wallPlace && (layout ?? const {}).contains(secondPlace + p)) ? '$name${placeIn(room, p)!.word.zh}' : name,
         excludeSemantics: true,
-        onTap: () => onTap!(s),
-        child: Pressable(onTap: () => onTap!(s), sound: null, child: const SizedBox.expand()),
+        onTap: () => onTap!(p),
+        child: Pressable(onTap: () => onTap!(p), sound: null, child: const SizedBox.expand()),
       ),
     );
   }
@@ -155,13 +177,60 @@ class _Dim extends StatelessWidget {
   }
 }
 
-/// One slot: the furniture's layers and the thing between them, shaking together on a miss.
+/// A thing in a place: coming out, peeking, hopping when found.
+Widget _thingAt(String key, Thing t, SpotLook look, (double, double, double) at, double k, {double rise = 0, bool faint = false}) {
+  final (tx, ty, ts) = at;
+  return AnimatedPositioned(
+    duration: const Duration(milliseconds: 350),
+    left: (tx - ts / 2) * k,
+    top: (ty - ts / 2 + rise) * k,
+    width: ts * k,
+    height: ts * k,
+    child: Opacity(
+      opacity: faint ? .55 : 1,
+      child: Hop(trigger: look.hop, height: 12 * k, child: ThingView(key: ValueKey('thing-$key-${t.id}'), thing: t, pose: look.show == Show.peek ? Pose.none : look.pose, size: ts * k)),
+    ),
+  );
+}
+
+/// 牆上的位置: the picture up on the wall and its thing (behind a frame, in a bubble, on a shelf).
+class _Wall extends StatelessWidget {
+  const _Wall({required this.wall, required this.look, required this.k, required this.dark});
+
+  final WallPlace wall;
+  final SpotLook look;
+  final double k;
+  final double dark;
+
+  @override
+  Widget build(BuildContext context) {
+    final (x, y, w, h) = wall.box;
+    final art = Positioned(left: x * k, top: y * k, width: w * k, height: h * k, child: _Dim(dark, Art(wall.art, fit: BoxFit.fill)));
+    final t = look.thing;
+    final thingW = t != null && look.show != Show.hidden ? _thingAt('$wallPlace', t, look, wall.thing, k, faint: look.show == Show.peek) : null;
+    return Wiggle(
+      trigger: look.wiggle,
+      amount: .035,
+      child: Stack(clipBehavior: Clip.none, children: [
+        if (wall.before && thingW != null) thingW,
+        art,
+        if (!wall.before && thingW != null) thingW,
+      ]),
+    );
+  }
+}
+
+/// One slot: the furniture's layers and the things between them (its own place's and its second
+/// place's), shaking together on a miss.
 class _Slot extends StatelessWidget {
-  const _Slot({required this.slot, required this.f, required this.look, required this.k, required this.dark});
+  const _Slot({required this.slot, required this.f, required this.look, this.second, required this.k, required this.dark});
 
   final int slot;
   final FurnitureData f;
   final SpotLook look;
+
+  /// The second place's look (中 and 大), if in use.
+  final SpotLook? second;
   final double k;
   final double dark;
 
@@ -184,25 +253,24 @@ class _Slot extends StatelessWidget {
       final (tx, ty, ts) = f.thing;
       // A thing in a chest rises out of it when the lid opens (and only peeps over the rim).
       final rise = lid ? (look.door == DoorState.ajar ? ts * .34 : 0.0) : 0.0;
-      thingW = AnimatedPositioned(
-        duration: const Duration(milliseconds: 350),
-        left: (x0 + tx - ts / 2) * k,
-        top: (floorY + ty - ts / 2 + rise) * k,
-        width: ts * k,
-        height: ts * k,
-        child: Opacity(
-          opacity: look.show == Show.peek && f.door == null ? .55 : 1,
-          child: Hop(trigger: look.hop, height: 12 * k, child: ThingView(key: ValueKey('thing-$slot-${t.id}'), thing: t, pose: look.show == Show.peek ? Pose.none : look.pose, size: ts * k)),
-        ),
-      );
+      thingW = _thingAt('$slot', t, look, (x0 + tx, floorY + ty, ts), k, rise: rise, faint: look.show == Show.peek && f.door == null);
     }
+    final sec = f.second, l2 = second;
+    Widget? secondW;
+    if (sec != null && l2 != null && l2.thing != null && l2.show != Show.hidden) {
+      final (tx, ty, ts) = sec.thing;
+      secondW = _thingAt('${secondPlace + slot}', l2.thing!, l2, (x0 + tx, floorY + ty, ts), k, faint: l2.show == Show.peek);
+    }
+    final secondBefore = sec?.word == Word.under;
     return Wiggle(
-      trigger: look.wiggle,
+      trigger: look.wiggle + (l2?.wiggle ?? 0),
       amount: .035,
       child: Stack(clipBehavior: Clip.none, children: [
         if (before && thingW != null) thingW,
+        if (secondBefore && secondW != null) secondW,
         layer(''),
         if (!before && thingW != null) thingW,
+        if (!secondBefore && secondW != null) secondW,
         if (f.layers.front) layer('_front'),
         if (f.door != null) _door(f.door!, x0),
       ]),
@@ -418,4 +486,123 @@ class _PosePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_PosePainter old) => old.t != t || old.pose != pose;
+}
+
+/// 四季和天氣 (0.2): rain or snow falling slowly through the windows (indoors) or over the whole sky
+/// (outdoors), never over a place to touch (it is drawn under the furniture and lets every touch
+/// through); 過年 hangs lanterns and two red 斗方.
+class _WeatherLayer extends StatefulWidget {
+  const _WeatherLayer({super.key, required this.room, required this.weather});
+
+  final RoomPlan room;
+  final Weather weather;
+
+  @override
+  State<_WeatherLayer> createState() => _WeatherLayerState();
+}
+
+class _WeatherLayerState extends State<_WeatherLayer> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(seconds: 6))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.weather == Weather.newYear) return Art('${widget.room.style}/newyear', key: const ValueKey('newyear'), fit: BoxFit.fill);
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, _) => CustomPaint(key: ValueKey(widget.weather.name), painter: _WeatherPainter(widget.room, widget.weather, _c.value)),
+    );
+  }
+}
+
+class _WeatherPainter extends CustomPainter {
+  _WeatherPainter(this.room, this.weather, this.t);
+
+  final RoomPlan room;
+  final Weather weather;
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = size.width / roomW;
+    final areas = room.sky == Sky.outdoor ? [(10.0, 10.0, 380.0, 180.0)] : room.windows;
+    final rain = weather == Weather.rain;
+    for (final (x, y, w, h) in areas) {
+      final r = Rect.fromLTWH(x * k, y * k, w * k, h * k);
+      canvas.save();
+      canvas.clipRRect(RRect.fromRectAndRadius(r, Radius.circular(8 * k)));
+      canvas.drawRect(r, Paint()..color = rain ? const Color(0x55607090) : const Color(0x50E6EEF8));
+      final n = math.max(3, (w * h / 900).round());
+      final stroke = Paint()
+        ..color = const Color(0xCCEAF4FC)
+        ..strokeWidth = 1.6 * k
+        ..strokeCap = StrokeCap.round;
+      final flake = Paint()..color = const Color(0xF0FFFFFF);
+      for (var i = 0; i < n; i++) {
+        final fx = x + ((i * 37.0 + 11) % w);
+        final speed = rain ? 1.0 : .35;
+        final fy = y + ((i * 53.0 + t * h * 6 * speed) % (h + 16)) - 8;
+        if (rain) {
+          canvas.drawLine(Offset(fx * k, fy * k), Offset((fx - 3) * k, (fy + 9) * k), stroke);
+        } else {
+          final sway = math.sin((t * 6 + i) * math.pi) * 3;
+          canvas.drawCircle(Offset((fx + sway) * k, fy * k), (i % 3 == 0 ? 2.6 : 1.9) * k, flake);
+        }
+      }
+      canvas.restore();
+    }
+    // Snow on the ground outdoors.
+    if (!rain && room.sky == Sky.outdoor) {
+      final white = Paint()..color = const Color(0xCCFFFFFF);
+      for (final (cx, rx) in [(70.0, 60.0), (190.0, 70.0), (320.0, 64.0)]) {
+        canvas.drawOval(Rect.fromCenter(center: Offset(cx * k, 284 * k), width: rx * 2 * k, height: 14 * k), white);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WeatherPainter old) => old.t != t || old.weather != weather || old.room != room;
+}
+
+/// One hiding place on its own, as a picture card shows it (明天還記得嗎？ at 小小): the piece of
+/// furniture with its front and closed door, or the thing on the wall.
+class PlacePicture extends StatelessWidget {
+  const PlacePicture({super.key, required this.room, required this.place, this.size = 120});
+
+  final RoomPlan room;
+  final int place;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = room.style;
+    if (place == wallPlace) {
+      final w = room.wall!;
+      return SizedBox(width: size, height: size, child: Art(w.art));
+    }
+    final f = furniture(room.furniture[slotOf(place)!]);
+    final (ax, ay, aw, ah) = f.art;
+    final k = size / math.max(aw, ah);
+    final d = f.door;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Center(
+        child: SizedBox(
+          width: aw * k,
+          height: ah * k,
+          child: Stack(clipBehavior: Clip.none, children: [
+            Positioned.fill(child: Art('$style/f_${f.id}', fit: BoxFit.fill)),
+            if (f.layers.front) Positioned.fill(child: Art('$style/f_${f.id}_front', fit: BoxFit.fill)),
+            if (d != null) Positioned(left: (d.x - ax) * k, top: (d.y - ay) * k, width: d.w * k, height: d.h * k, child: Art('$style/f_${f.id}_door', fit: BoxFit.fill)),
+          ]),
+        ),
+      ),
+    );
+  }
 }
