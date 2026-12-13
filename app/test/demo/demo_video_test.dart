@@ -240,7 +240,7 @@ void main() {
     caption.value = '新的玩法「誰換位置了？」（中、大）\n燈關一下再打開，兩樣東西換了位置';
     await go(Palace.castle, Mode.swap);
     await player.watch();
-    caption.value = '點那兩樣，點到的發亮；想不起來就看「剛剛」的小圖\n兩樣都找到，它們跳回原位';
+    caption.value = '點那兩樣，點到的發亮；想不起來就看「剛剛」的照片\n兩樣都找到，它們跳回原位';
     await player.findWhole(mistakes: true);
     await finishRound();
 
