@@ -11,10 +11,11 @@
 - 用手機掃描 [docs/download-qr.png](docs/download-qr.png)。
 
 ## 目前進度
-- 0.1.0（測試版）：地圖和六個宮殿（我的家、阿嬤家、動物園、城堡、海底、夜市，每個四個房間）、四種玩法（在哪裡？、這裡有什麼？、照路線走一圈、自己藏）、三個難度、數量自己慢慢加、方位詞、偷看一下、好笑的樣子、30 張回真實生活卡、休息時間、家長關卡和家長模式（溫和的進度、排「我的家」）、音樂和音效、APP 圖示。三種可愛的畫風：紙箱屋、氣球屋、刺繡布章。版本紀錄在 [CHANGELOG.md](CHANGELOG.md)。
+- 0.1.0（測試版）：地圖和六個宮殿（我的家、阿嬤家、動物園、城堡、海底、夜市，每個四個房間）、四種玩法（在哪裡？、這裡有什麼？、照路線走一圈、自己藏）、三個難度、數量自己慢慢加、方位詞、偷看一下、好笑的樣子、30 張回真實生活卡、休息時間、家長關卡和家長模式（溫和的進度、排「我的家」）、音樂和音效、APP 圖示。三種可愛的畫風：紙箱屋、氣球屋、刺繡布章。
+- 0.2.0（做好了、還沒發布）：新的玩法「少了什麼？」「誰換位置了？」；「自己藏」變成三個難度都有的「明天還記得嗎？」（過了半夜才問）；大的牆上位置、一樣家具兩個地方（床上面和床下面）、「我的家」多 10 樣家具、四季和天氣、家長看進步。版本紀錄在 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 程式和素材在哪裡
-- `app/`：Flutter 程式。`lib/core/` 是內容（`content.dart`）、出題和找東西的規則（`rounds.dart`）、剛剛好的數量（`level.dart`）、松果說的話（`speech.dart`）、存檔和設定（`game.dart`）、聲音和語音；`lib/app/` 是路由、休息時間和共用的元件；`lib/features/` 是地圖、玩的畫面（`play/`）、下次再問（`ask/`）、休息、家長模式。
+- `app/`：Flutter 程式。`lib/core/` 是內容（`content.dart`）、出題和找東西的規則（`rounds.dart`）、剛剛好的數量（`level.dart`）、松果說的話（`speech.dart`）、存檔和設定（`game.dart`）、聲音和語音；`lib/app/` 是路由、休息時間和共用的元件；`lib/features/` 是地圖、玩的畫面（`play/`）、明天還記得嗎（`ask/`）、休息、家長模式（含看進步 `grow_page.dart`）；`lib/core/seasons.dart` 是四季和天氣。
 - `design/art/`：用 Python 畫的圖，`python3 build.py all` 全部重畫，`fluttercheck` 用真的 flutter_svg 比對；`icon.py` 是 APP 圖示。
 - `design/sounds/make_sounds.py`：合成全部的音樂和聲音。
 - 測試：在 `app/` 裡 `flutter test`；完整流程 `flutter test test/flow_test.dart`，截圖在 `app/build/screenshots/`；示範影片 `flutter test test/demo/demo_video_test.dart --dart-define=DEMO=true`，再 `python3 tools/demo_audio.py`。
