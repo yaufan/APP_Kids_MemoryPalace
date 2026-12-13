@@ -78,6 +78,7 @@ class TestApp {
     final f = find.bySemanticsLabel(label);
     if (f.evaluate().isEmpty || !tester.getRect(f.last).overlaps(Offset.zero & tester.view.physicalSize / tester.view.devicePixelRatio)) {
       await tester.scrollUntilVisible(f, 120, scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(f.last);
       await settle(200);
     }
     await tapLabel(label, ms: ms);

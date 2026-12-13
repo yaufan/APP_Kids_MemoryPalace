@@ -21,6 +21,7 @@ import 'package:memory_palace/app/strings.dart';
 import 'package:memory_palace/core/content.dart';
 import 'package:memory_palace/features/play/play_screen.dart';
 import 'package:memory_palace/core/game.dart';
+import 'package:memory_palace/core/seasons.dart';
 import 'package:memory_palace/core/providers.dart';
 import 'package:memory_palace/core/sounds.dart';
 import 'package:memory_palace/core/store.dart';
@@ -162,6 +163,7 @@ void main() {
       final f = find.bySemanticsLabel(l);
       if (f.evaluate().isEmpty || !tester.getRect(f.last).overlaps(Offset.zero & _phone)) {
         await tester.scrollUntilVisible(f, 120, scrollable: find.byType(Scrollable).first);
+        await tester.ensureVisible(f.last);
         await frames(3);
       }
       await touch(tester.getCenter(f.last));
@@ -214,6 +216,15 @@ void main() {
     caption.value = '每輪玩完一張「回真實生活」卡';
     await finishRound();
 
+    // 0.2: 少了什麼？ in 我的家 at 小小.
+    mark('missing');
+    caption.value = '新的玩法「少了什麼？」（三個難度，免費版也有）\n先看整個房間，記住有什麼';
+    await go(Palace.home, Mode.missing);
+    await player.watch();
+    caption.value = '燈關一下再打開：有一樣不見了！\n另一張圖是剛剛沒有的東西，要記得剛剛有什麼';
+    await player.findWhole(mistakes: true);
+    await finishRound();
+
     // 中: 這裡有什麼？ in 動物園 (氣球屋).
     mark('what');
     change((g) => g.withSettings(g.settings.copyWith(level: Level.mid)));
@@ -222,6 +233,15 @@ void main() {
     await player.watch();
     caption.value = '一個地方亮起來：「這裡是什麼？」三張選一張\n選錯的翻過去，再讓門開一條縫';
     await player.findAll(mistakes: true);
+    await finishRound();
+
+    // 0.2: 誰換位置了？ in 城堡 at 中.
+    mark('swap');
+    caption.value = '新的玩法「誰換位置了？」（中、大）\n燈關一下再打開，兩樣東西換了位置';
+    await go(Palace.castle, Mode.swap);
+    await player.watch();
+    caption.value = '點那兩樣，點到的發亮；想不起來就看「剛剛」的小圖\n兩樣都找到，它們跳回原位';
+    await player.findWhole(mistakes: true);
     await finishRound();
 
     // 中: the route in 海底 (刺繡布章).
@@ -233,25 +253,29 @@ void main() {
     await player.findAll();
     await finishRound();
 
-    // 大: 在哪裡？ in several rooms of 夜市, with 左邊右邊.
+    // 大: 在哪裡？ in several rooms of 夜市, with 左邊右邊, the wall, two places, snow.
     mark('where_big');
-    change((g) => g.withSettings(g.settings.copyWith(level: Level.big, leftRight: true)));
-    caption.value = '大（4 歲半～6 歲）：兩到四個房間\n家長打開「左邊、右邊」，畫面上一定有箭頭';
+    change((g) => g.withSettings(g.settings.copyWith(level: Level.big, leftRight: true, seasons: Seasons.snow)));
+    caption.value = '大（4 歲半～6 歲）：兩到四個房間\n牆上多一個地方；一樣家具有時兩個地方（上面、下面）';
     await go(Palace.market, Mode.where);
-    await player.watch();
+    await player.watch(midway: () async {
+      caption.value = '四季和天氣：跟著真的日子，過年掛燈籠、冬天偶爾下雪\n（這裡家長固定成下雪）家具和位置都一樣';
+      await seconds(1);
+    });
     caption.value = '點錯先給提示（「在有門的地方喔」）\n再想不起來才偷看；偷看過的最後再問一次';
     await player.findAll(mistakes: true);
     await finishRound();
+    change((g) => g.withSettings(g.settings.copyWith(seasons: Seasons.auto)));
 
-    // 大: 自己藏 in 城堡, asked the next time the app opens.
-    mark('self');
-    caption.value = '自己藏（大）：小朋友自己藏三樣\n松果幫他說出位置';
+    // 明天還記得嗎？ in 城堡, asked after midnight.
+    mark('tomorrow');
+    caption.value = '明天還記得嗎？（三個難度）小朋友自己藏\n小小 1 樣、中 1～2 樣、大 2～3 樣（可以藏在牆上）';
     await go(Palace.castle, Mode.self);
     await player.hide();
-    caption.value = '「下次見面我會問你喔！」這次不問';
+    caption.value = '「藏好了！明天見面我會問你喔！」今天不問';
     await finishRound();
     mark('ask');
-    caption.value = '下次打開 APP 時，松果才問：\n「上次……藏在哪裡？」';
+    caption.value = '過了半夜，第一次看到地圖時：「又見面了！」\n「昨天藏的……在哪裡呢？」三天沒問就清掉';
     final saved = Game.fromJson(store.saved);
     now = now.add(const Duration(hours: 20));
     generation.value = (1, saved);
@@ -273,10 +297,20 @@ void main() {
     await seconds(1.5);
     caption.value = '溫和的進度：「輕鬆記得住幾樣、有時候幾樣」\n不是分數，也不和別人比';
     await seconds(4);
+    mark('grow');
+    caption.value = '看進步：這個月和上個月「一次記得住幾樣」\n最常偷看的方位詞，和在家玩的點子';
+    await tapKey('grow');
+    await seconds(4.5);
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await seconds(2.5);
+    await touch(tester.getCenter(find.byIcon(Icons.arrow_back_rounded)));
+    await seconds(1);
     await tester.drag(find.byType(ListView), const Offset(0, -700));
-    caption.value = '每次玩多久（預設 30 分鐘）旁邊寫著國健署的建議';
+    caption.value = '每次玩多久（預設 30 分鐘）旁邊寫著國健署的建議\n四季和天氣：跟著日子、關掉或固定一種';
     await seconds(3.5);
     await tester.scrollUntilVisible(find.byKey(const ValueKey('arrange')), 200, scrollable: find.byType(Scrollable).first);
+    await tester.ensureVisible(find.byKey(const ValueKey('arrange')));
+    await tester.pump();
     await seconds(.5);
     caption.value = '排「我的家」：沒有相機，用現成的房間和家具\n照家裡的樣子排，路線就是按的順序';
     await tapKey('arrange');

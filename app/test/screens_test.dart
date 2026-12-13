@@ -9,9 +9,12 @@ import 'package:memory_palace/core/content.dart';
 import 'package:memory_palace/core/game.dart';
 import 'package:memory_palace/core/providers.dart';
 import 'package:memory_palace/core/rounds.dart';
+import 'package:memory_palace/core/seasons.dart';
 import 'package:memory_palace/core/sounds.dart';
 import 'package:memory_palace/core/speech.dart';
 import 'package:memory_palace/core/voice.dart';
+import 'package:memory_palace/features/ask/ask_screen.dart';
+import 'package:memory_palace/features/parent/grow_page.dart';
 import 'package:memory_palace/features/parent/parent_gate.dart';
 import 'package:memory_palace/features/play/play_screen.dart';
 import 'package:memory_palace/features/play/room_view.dart';
@@ -350,6 +353,8 @@ void main() {
       app.go('/parent');
       await app.settle(600);
       await tester.scrollUntilVisible(find.byKey(const ValueKey('arrange')), 300, scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(find.byKey(const ValueKey('arrange')));
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('arrange')));
       await app.settle(600);
       expect(find.text(Strings.arrangeTitle), findsOneWidget);
@@ -536,26 +541,6 @@ void main() {
       }
     });
 
-    testWidgets('自己藏 is asked only the next time the app opens, and forgotten if the level changes', (tester) async {
-      final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.big)), at: '/home/self');
-      await playerFor(app).play();
-      expect(app.game.hidden.length, 3);
-      await app.tapLabel(Strings.ok, ms: 600);
-      await app.tapLabel(Strings.home, ms: 900);
-      expect(app.location, '/', reason: 'not asked in the same visit');
-      final saved = Game.fromJson(app.store.saved);
-      await app.end();
-      final next = await TestApp.start(tester, game: saved);
-      await next.settle(800);
-      expect(next.location, '/ask');
-      expect(next.voice.said, contains(Strings.askIntro));
-      await next.end();
-      final changed = await TestApp.start(tester, game: saved.withSettings(saved.settings.copyWith(level: Level.mid)));
-      await changed.settle(800);
-      expect(changed.location, '/', reason: 'a new level cleared it');
-      await changed.end();
-    });
-
     testWidgets('a card shown before midnight goes in the diary on its own day', (tester) async {
       final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.small)), at: '/home/what');
       app.now = DateTime(2026, 12, 12, 23, 58);
@@ -652,14 +637,15 @@ void main() {
   });
 
   group('a short phone (360 × 640)', () {
-    for (final (level, palace, mode) in [(Level.small, Palace.home, Mode.what), (Level.big, Palace.market, Mode.route), (Level.big, Palace.castle, Mode.self)]) {
+    for (final (level, palace, mode) in [(Level.small, Palace.home, Mode.what), (Level.big, Palace.market, Mode.route), (Level.big, Palace.castle, Mode.self), (Level.small, Palace.home, Mode.missing), (Level.big, Palace.sea, Mode.missing)]) {
       testWidgets('everything fits: ${palace.name} ${mode.name}', (tester) async {
         await tester.runAsync(loadFonts);
         tester.view.padding = const FakeViewPadding(top: 72, bottom: 144);
         final app = await TestApp.start(tester, game: Game(settings: Settings(level: level)), size: const Size(1080, 1920), ratio: 3, at: '/${palace.name}/${mode.name}');
         final p = playerFor(app);
         if (mode != Mode.self) await p.watch();
-        await app.settle(1200);
+        if (mode.whole) await p.until({Phase.hunt});
+        await app.settle(mode.whole ? 2600 : 1200);
         final screen = Offset.zero & const Size(360, 640);
         final room = tester.getRect(find.byType(RoomView));
         expect(screen.contains(room.topLeft) && screen.contains(room.bottomRight), isTrue);
@@ -794,6 +780,290 @@ void main() {
       await app.settle(800);
       expect(app.location, '/ask', reason: 'the next morning is the next time');
       await app.end();
+    });
+  });
+
+  group('0.2', () {
+    Future<TestApp> nextDay(WidgetTester tester, Game saved, {DateTime? now, Size size = const Size(1080, 2340), double ratio = 2.75}) async {
+      final app = await TestApp.start(tester, game: saved, now: now ?? DateTime(2026, 12, 13, 8), size: size, ratio: ratio);
+      await app.settle(800);
+      return app;
+    }
+
+    testWidgets('明天還記得嗎？: not asked the same day; the first map after midnight asks, 「又見面了！」', (tester) async {
+      final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.big)), at: '/home/self');
+      await playerFor(app).play();
+      expect(app.game.hidden.length, app.game.countFor(Mode.self));
+      await app.tapLabel(Strings.ok, ms: 600);
+      await app.tapLabel(Strings.home, ms: 900);
+      expect(app.location, '/', reason: 'not asked the same day');
+      final saved = Game.fromJson(app.store.saved);
+      await app.end();
+      final same = await TestApp.start(tester, game: saved, now: DateTime(2026, 12, 12, 21));
+      await same.settle(800);
+      expect(same.location, '/', reason: 'opened again the same evening: tomorrow');
+      await same.end();
+      final next = await nextDay(tester, saved);
+      expect(next.location, '/ask');
+      expect(find.byKey(const ValueKey('sun')), findsOneWidget);
+      expect(find.text(Strings.askTitle), findsOneWidget);
+      expect(next.sounds.played, contains('hello_again'));
+      await next.settle(2400);
+      expect(next.voice.said, contains(Strings.askIntro));
+      expect(next.voice.said.last, Say.askHidden(thing(saved.hidden.first.thing), 1));
+      await playerFor(next).answerAsk(mistakes: true);
+      await next.settle(2600);
+      expect(next.location, '/');
+      expect(next.game.hidden, isEmpty, reason: 'each is asked once');
+      await next.end();
+      final changed = await nextDay(tester, saved.withSettings(saved.settings.copyWith(level: Level.mid)));
+      expect(changed.location, '/', reason: 'a new level cleared it');
+      await changed.end();
+      final late = await nextDay(tester, saved, now: DateTime(2026, 12, 16, 8));
+      expect(late.location, '/', reason: 'not asked within three days: let go');
+      expect(late.game.hidden, isEmpty);
+      await late.end();
+    });
+
+    testWidgets('明天還記得嗎？: kept in the background overnight, the map asks when the app comes back', (tester) async {
+      final saved = const Game(settings: Settings(level: Level.mid)).hide(Palace.home, 'kitchen', [(0, 'fridge', 'cup')], DateTime(2026, 12, 12, 19));
+      final app = await TestApp.start(tester, game: saved, now: DateTime(2026, 12, 12, 20));
+      expect(app.location, '/');
+      hideApp(tester);
+      app.now = DateTime(2026, 12, 13, 0, 5);
+      await app.settle(600);
+      showApp(tester);
+      await app.settle(1200);
+      expect(app.location, '/ask', reason: 'just after midnight is the next day');
+      await playerFor(app).answerAsk();
+      await app.settle(2600);
+      expect(app.location, '/');
+      hideApp(tester);
+      await app.settle(300);
+      showApp(tester);
+      await app.settle(800);
+      expect(app.location, '/', reason: 'asked once a day');
+      await app.end();
+    });
+
+    testWidgets('明天還記得嗎？ at 小小: one thing, then two big pictures; one miss and the right one peeks', (tester) async {
+      final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.small)), at: '/home/self');
+      await playerFor(app).play();
+      expect(app.game.hidden.length, 1);
+      final saved = Game.fromJson(app.store.saved);
+      await app.end();
+      final next = await nextDay(tester, saved);
+      expect(next.location, '/ask');
+      await next.settle(2400);
+      final s = tester.state<AskScreenState>(find.byType(AskScreen));
+      expect(s.choices.length, 2);
+      expect(s.choices, contains(saved.hidden.single.slot));
+      expect(find.byKey(ValueKey('pick-${s.choices.first}')), findsOneWidget);
+      expect(find.byType(RoomView), findsNothing, reason: 'pictures, not the dark room');
+      final wrong = s.choices.firstWhere((p) => p != saved.hidden.single.slot);
+      await tester.tap(find.byKey(ValueKey('pick-$wrong')));
+      await next.settle(600);
+      expect(next.sounds.played, contains('crack'));
+      expect(find.byKey(ValueKey('card-thing-${saved.hidden.single.slot}-peek')), findsOneWidget);
+      // A quick second tap on the right one answers only once.
+      await tester.tap(find.byKey(ValueKey('pick-${saved.hidden.single.slot}')));
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(find.byKey(ValueKey('pick-${saved.hidden.single.slot}')));
+      await next.settle(3600);
+      expect(next.location, '/');
+      expect(next.sounds.played.where((x) => x == 'done').length, 1, reason: 'answered once, then done');
+      expect(next.game.peekedWords(next.now), isNotEmpty, reason: 'the peek is kept for the parent');
+      await next.end();
+    });
+
+    testWidgets('少了什麼？: the lights blink, one thing is gone; a quick double tap answers once; it comes back', (tester) async {
+      final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.small)), at: '/home/missing');
+      final p = playerFor(app);
+      await p.watch();
+      expect(app.sounds.played, contains('dim'));
+      await p.until({Phase.hunt});
+      await app.settle(2600);
+      final st = play(tester);
+      final r = st.round;
+      final gone = r.placements[r.gone!];
+      expect(app.sounds.played, contains('lights_on'));
+      expect(st.looks[gone.spot]?.thing, isNull, reason: 'the thing gone is not there');
+      for (final x in r.placements.where((x) => x != gone)) {
+        expect(st.looks[x.spot]?.thing, x.thing, reason: 'the others are where they were');
+      }
+      expect(find.byType(ThingCard), findsNWidgets(2), reason: '小小 picks between two');
+      expect(app.voice.said.last, Strings.missingAsk);
+      final at = tester.getCenter(find.byKey(ValueKey('card-${gone.thing.id}')));
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tapAt(at);
+      await app.settle(400);
+      expect(st.whole!.done, isTrue);
+      expect(st.looks[gone.spot]?.thing, gone.thing, reason: 'it comes back');
+      await p.until({Phase.card, Phase.end}, ms: 20000);
+      expect(app.game.rounds, isEmpty, reason: 'not counted for the right number');
+      await app.end();
+    });
+
+    testWidgets('少了什麼？ at 大: the picture, then 「它剛剛在哪裡？」; a miss shows 剛剛', (tester) async {
+      final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.big)), at: '/zoo/missing');
+      final p = playerFor(app);
+      await p.watch();
+      await p.until({Phase.hunt});
+      await app.settle(2600);
+      final st = play(tester);
+      final r = st.round;
+      final gone = r.placements[r.gone!];
+      expect(find.byType(ThingCard), findsNWidgets(3));
+      final wrong = [for (final t in r.choices.single) if (t.id != gone.thing.id) t];
+      await tester.tap(find.byKey(ValueKey('card-${wrong[0].id}')));
+      await app.settle(1800);
+      expect(app.voice.said.last, contains(Strings.missingClue), reason: 'a hint first');
+      await tester.tap(find.byKey(ValueKey('card-${wrong[0].id}')));
+      await app.settle(300);
+      expect(st.whole!.misses, 1, reason: 'a picture turned over is not picked again');
+      await tester.tap(find.byKey(ValueKey('card-${wrong[1].id}')));
+      await app.settle(600);
+      expect(find.byKey(const ValueKey('before')), findsOneWidget, reason: '剛剛: the room as it was');
+      await app.settle(4000);
+      expect(find.byKey(const ValueKey('before')), findsNothing);
+      await tester.tap(find.byKey(ValueKey('card-${gone.thing.id}')));
+      await app.settle(1200);
+      expect(st.whole!.needPlace, isTrue);
+      expect(app.voice.said.last, contains(Say.wasWhere(gone.thing)));
+      await tester.tap(find.byKey(ValueKey('spot-${gone.spot.slot}')));
+      await app.settle(600);
+      expect(st.whole!.done, isTrue);
+      await p.until({Phase.card, Phase.end}, ms: 20000);
+      await app.end();
+    });
+
+    testWidgets('誰換位置了？: two things trade places; a quick double tap counts one; both found, they go back', (tester) async {
+      final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.mid)), at: '/castle/swap');
+      final p = playerFor(app);
+      await p.watch();
+      await p.until({Phase.hunt});
+      await app.settle(2600);
+      final st = play(tester);
+      final r = st.round;
+      final (a, b) = r.swapped!;
+      final pa = r.placements[a], pb = r.placements[b];
+      expect(st.looks[pa.spot]?.thing, pb.thing);
+      expect(st.looks[pb.spot]?.thing, pa.thing);
+      expect(app.sounds.played, contains('swap'));
+      await tester.tap(find.byKey(ValueKey('spot-${pa.spot.slot}')));
+      await tester.pump(const Duration(milliseconds: 80));
+      await tester.tap(find.byKey(ValueKey('spot-${pa.spot.slot}')));
+      await app.settle(600);
+      expect(st.whole!.swapFound, {a});
+      expect(st.whole!.done, isFalse);
+      expect(st.whole!.misses, 0, reason: 'the second tap on a found one is no miss');
+      await tester.tap(find.byKey(ValueKey('spot-${pb.spot.slot}')));
+      await app.settle(600);
+      expect(st.whole!.done, isTrue);
+      expect(st.looks[pa.spot]?.thing, pa.thing, reason: 'back where they were');
+      expect(st.looks[pb.spot]?.thing, pb.thing);
+      await p.until({Phase.card, Phase.end}, ms: 20000);
+      await app.end();
+    });
+
+    testWidgets('誰換位置了？ never fails: a wobble, a hint, then 剛剛', (tester) async {
+      final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.big)), at: '/home/swap');
+      final p = playerFor(app);
+      await p.play(mistakes: true);
+      expect(app.sounds.played, contains('wobble'));
+      expect(app.voice.said, contains(Strings.swapClue));
+      expect(app.voice.said, contains(Strings.peekBefore));
+      expect(app.voice.said, contains(Strings.swapDone), reason: 'the round still ends with everything found…');
+      expect(find.byType(PlayScreen), findsOneWidget);
+      expect([Phase.card, Phase.end], contains(play(tester).phase), reason: '…and a card or the end');
+      await app.end();
+    });
+
+    testWidgets('家長看進步: a page in parent mode with the picture, the word most peeked and a tip; the back key goes back', (tester) async {
+      final now = DateTime(2026, 12, 20, 10);
+      var g = const Game(settings: Settings(level: Level.mid));
+      for (final (d, n, peeked) in [(1, 3, <Word>[]), (3, 3, <Word>[]), (8, 4, <Word>[]), (9, 4, [Word.behind]), (12, 4, [Word.behind, Word.under])]) {
+        g = g.finished(Palace.home, Mode.where, n, peeked.length, const [], DateTime(2026, 12, d, 10), peeked: peeked);
+      }
+      final app = await TestApp.start(tester, game: g, now: now);
+      ParentPass.grant();
+      app.go('/parent');
+      await app.settle(600);
+      await tester.tap(find.byKey(const ValueKey('grow')));
+      await app.settle(600);
+      expect(find.byType(GrowPage), findsOneWidget);
+      expect(find.text(Strings.growLine(3, null, 12, 11)), findsOneWidget, reason: 'the days with no peek: 3, 3 and 4');
+      expect(find.byKey(const ValueKey('grow-paint')), findsOneWidget);
+      expect(find.text(Strings.peekWord(Word.behind)), findsOneWidget);
+      expect(find.text(Strings.tip(Word.behind)), findsOneWidget);
+      expect(find.textContaining('%'), findsNothing, reason: 'no percentages');
+      expect(await back(app), isFalse);
+      expect(app.location, '/parent');
+      expect(find.byType(GrowPage), findsNothing);
+      expect(find.text(Strings.parentTitle), findsOneWidget);
+      await app.end();
+    });
+
+    testWidgets('四季和天氣: the calendar on 過年, a parent keeps snow or turns it off', (tester) async {
+      final app = await TestApp.start(tester, now: DateTime(2027, 2, 6, 10), at: '/home/where');
+      expect(tester.widget<RoomView>(find.byType(RoomView)).weather, Weather.newYear);
+      expect(find.byKey(const ValueKey('newyear')), findsOneWidget);
+      app.go('/');
+      await app.settle(600);
+      app.change((g) => g.withSettings(g.settings.copyWith(seasons: Seasons.snow)));
+      app.go('/grandma/where');
+      await app.settle(800);
+      expect(tester.widget<RoomView>(find.byType(RoomView)).weather, Weather.snow);
+      app.go('/');
+      await app.settle(600);
+      app.change((g) => g.withSettings(g.settings.copyWith(seasons: Seasons.off)));
+      app.go('/home/where');
+      await app.settle(800);
+      expect(tester.widget<RoomView>(find.byType(RoomView)).weather, Weather.sunny);
+      expect(find.byKey(const ValueKey('newyear')), findsNothing);
+      // In parent mode: the choice, and today's weather.
+      ParentPass.grant();
+      app.go('/parent');
+      await app.settle(600);
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('seasons-rain')), 200, scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(find.byKey(const ValueKey('seasons-rain')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('seasons-rain')));
+      await app.settle(300);
+      expect(app.game.settings.seasons, Seasons.rain);
+      await app.end();
+    });
+
+    testWidgets('six ways to play fit on a short phone, and the 360 × 640 ask pictures fit', (tester) async {
+      await tester.runAsync(loadFonts);
+      tester.view.padding = const FakeViewPadding(top: 72, bottom: 144);
+      final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.big)), size: const Size(1080, 1920), ratio: 3);
+      await tester.tap(find.byKey(const ValueKey('palace-home')));
+      await app.settle(600);
+      for (final m in Mode.values) {
+        final f = find.byKey(ValueKey('mode-${m.name}'));
+        expect(f, findsOneWidget);
+        await tester.ensureVisible(f);
+        await tester.pump();
+        final r = tester.getRect(f);
+        expect(r.width, greaterThanOrEqualTo(100), reason: m.name);
+        expect(r.left, greaterThanOrEqualTo(0));
+        expect(r.right, lessThanOrEqualTo(360));
+      }
+      await shoot(tester, 'small_phone', 'modes');
+      await app.end();
+      final saved = const Game(settings: Settings(level: Level.small)).hide(Palace.home, 'kitchen', [(0, 'fridge', 'cup')], DateTime(2026, 12, 12, 19));
+      final ask = await nextDay(tester, saved, size: const Size(1080, 1920), ratio: 3);
+      await ask.settle(2400);
+      final s = tester.state<AskScreenState>(find.byType(AskScreen));
+      for (final p in s.choices) {
+        final r = tester.getRect(find.byKey(ValueKey('pick-$p')));
+        expect(r.left >= 0 && r.right <= 360 && r.bottom <= 640 - 144 / 3 + 1, isTrue, reason: '$r');
+        expect(r.width, greaterThanOrEqualTo(110));
+      }
+      await shoot(tester, 'small_phone', 'ask_small');
+      await ask.end();
     });
   });
 }

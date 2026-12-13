@@ -3,7 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:memory_palace/app/strings.dart';
 import 'package:memory_palace/core/content.dart';
 import 'package:memory_palace/core/game.dart';
+import 'package:memory_palace/core/seasons.dart';
 import 'package:memory_palace/core/speech.dart';
+import 'package:memory_palace/features/parent/grow_page.dart';
 import 'package:memory_palace/features/parent/parent_gate.dart';
 import 'package:memory_palace/features/play/play_screen.dart';
 
@@ -66,23 +68,37 @@ void main() {
 
       // 小小: 在哪裡？ and 這裡有什麼？ (with misses: the door opens a crack).
       await round(Level.small, Palace.home, Mode.where, mistakes: true, shots: true, tag: 'modes');
-      await round(Level.small, Palace.grandma, Mode.what, mistakes: true);
+      // 過年 (a parent keeps it): lanterns in the yard.
+      app.change((g) => g.withSettings(g.settings.copyWith(seasons: Seasons.newYear)));
+      await round(Level.small, Palace.grandma, Mode.what, mistakes: true, shots: true);
+      app.change((g) => g.withSettings(g.settings.copyWith(seasons: Seasons.auto)));
+      // 0.2: 少了什麼？ (two pictures at 小小) and 明天還記得嗎？ (one thing).
+      await round(Level.small, Palace.home, Mode.missing, mistakes: true, shots: true);
+      await round(Level.small, Palace.zoo, Mode.self, shots: true);
+      expect(app.game.hidden.length, 1);
       // 中: one or two rooms, the route.
       await round(Level.mid, Palace.zoo, Mode.where, mistakes: true);
       await round(Level.mid, Palace.castle, Mode.what);
       await round(Level.mid, Palace.sea, Mode.route, mistakes: true);
+      await round(Level.mid, Palace.zoo, Mode.swap, mistakes: true, shots: true);
+      await round(Level.mid, Palace.castle, Mode.missing);
       // 大: more rooms, 左邊右邊 on, the route with 「下一站」, 自己藏.
       app.change((g) => g.withSettings(g.settings.copyWith(level: Level.big, leftRight: true)));
       await app.settle();
       await round(Level.big, Palace.market, Mode.where, mistakes: true);
       await round(Level.big, Palace.home, Mode.what, mistakes: true);
       await round(Level.big, Palace.grandma, Mode.route);
+      await round(Level.big, Palace.sea, Mode.missing, mistakes: true, shots: true);
+      // Snow (a parent keeps it): the market is outdoors.
+      app.change((g) => g.withSettings(g.settings.copyWith(seasons: Seasons.snow)));
+      await round(Level.big, Palace.market, Mode.swap, shots: true);
+      app.change((g) => g.withSettings(g.settings.copyWith(seasons: Seasons.auto)));
       await round(Level.big, Palace.castle, Mode.self, shots: true);
-      expect(app.game.hidden.length, 3);
+      expect(app.game.hidden.length, inInclusiveRange(2, 3), reason: 'a new level cleared the earlier one; 大 hides two or three');
       expect(app.game.visited, {...Palace.values});
       await shot('${no()}_map_nuts');
 
-      // The next time the app opens: 「上次……藏在哪裡？」
+      // The next day: 「又見面了！昨天藏的……在哪裡呢？」
       hideApp(tester);
       await app.settle();
       final saved = Game.fromJson(app.store.saved);
@@ -109,7 +125,20 @@ void main() {
       await again.settle(800);
       expect(find.byKey(const ValueKey('remembered')), findsOneWidget);
       await shoot(tester, device, '${no()}_parent');
-      await tester.scrollUntilVisible(find.byKey(const ValueKey('arrange')), 300, scrollable: find.byType(Scrollable).first);
+      // 看進步: this month's picture, the word most often peeked at, a tip.
+      await tester.tap(find.byKey(const ValueKey('grow')));
+      await again.settle(600);
+      expect(find.byType(GrowPage), findsOneWidget);
+      await shoot(tester, device, '${no()}_parent_grow');
+      await tester.tap(find.byTooltip(Strings.back));
+      await again.settle(600);
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('seasons')), 300, scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(find.byKey(const ValueKey('seasons')));
+      await again.settle(300);
+      await shoot(tester, device, '${no()}_parent_seasons');
+      await tester.scrollUntilVisible(find.byKey(const ValueKey('arrange')), -300, scrollable: find.byType(Scrollable).first);
+      await tester.ensureVisible(find.byKey(const ValueKey('arrange')));
+      await tester.pump();
       await again.settle(300);
       await tester.tap(find.byKey(const ValueKey('arrange')));
       await again.settle(600);
@@ -123,13 +152,22 @@ void main() {
       await again.settle(300);
       await tester.tap(find.byKey(const ValueKey('pick-washer')));
       await again.settle(300);
+      // One of the ten new pieces (0.2).
+      await tester.tap(find.byKey(const ValueKey('slot-1')));
+      await again.settle(300);
+      await tester.ensureVisible(find.byKey(const ValueKey('pick-fish_tank')));
+      await again.settle(300);
+      await tester.tap(find.byKey(const ValueKey('pick-fish_tank')));
+      await again.settle(300);
+      await tester.ensureVisible(find.byKey(const ValueKey('slot-0')));
+      await again.settle(300);
       await shoot(tester, device, '${no()}_arrange');
       await tester.ensureVisible(find.byKey(const ValueKey('arrange-save')));
       await again.settle(300);
       await tester.tap(find.byKey(const ValueKey('arrange-save')));
       await again.settle(400);
       expect(again.game.homeLayout.rooms.map((r) => r.id), ['entry', 'living', 'kitchen', 'bedroom', 'bath']);
-      expect(again.game.homeLayout.rooms.last.furniture.first, 'washer');
+      expect(again.game.homeLayout.rooms.last.furniture.take(2), ['washer', 'fish_tank']);
       again.go('/');
       await again.settle(2600);
 

@@ -130,6 +130,11 @@ void main() {
     expect(find.byKey(const ValueKey('mode-what')), findsOneWidget);
     expect(find.byKey(const ValueKey('mode-route')), findsNothing, reason: 'the route is in the full version');
     expect(find.byKey(const ValueKey('mode-self')), findsNothing);
+    expect(find.byKey(const ValueKey('mode-missing')), findsOneWidget, reason: '少了什麼 is free in 我的家');
+    expect(find.byKey(const ValueKey('mode-swap')), findsNothing, reason: '誰換位置了 is in the full version');
+    app.go('/home/swap');
+    await app.settle();
+    expect(app.location, '/');
     app.go('/home/route');
     await app.settle();
     expect(app.location, '/');
@@ -137,7 +142,7 @@ void main() {
   });
 
   testWidgets('palaces and ways to play a parent turned off never come back, at any level', (tester) async {
-    final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.big, palaces: {Palace.home, Palace.sea}, modes: {Mode.what, Mode.self})));
+    final app = await TestApp.start(tester, game: const Game(settings: Settings(level: Level.big, palaces: {Palace.home, Palace.sea}, modes: {Mode.what, Mode.self, Mode.swap})));
     expect(find.byKey(const ValueKey('palace-zoo')), findsNothing);
     expect(find.byKey(const ValueKey('palace-sea')), findsOneWidget);
     app.go('/zoo/what');
@@ -152,12 +157,14 @@ void main() {
     expect(find.byKey(const ValueKey('mode-route')), findsNothing);
     expect(find.byKey(const ValueKey('mode-what')), findsOneWidget);
     expect(find.byKey(const ValueKey('mode-self')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mode-swap')), findsOneWidget);
+    expect(find.byKey(const ValueKey('mode-missing')), findsNothing);
     // Ways to play are for their ages only.
     app.change((g) => g.withSettings(g.settings.copyWith(level: Level.small)));
     await app.settle();
-    app.go('/sea/self');
+    app.go('/sea/swap');
     await app.settle();
-    expect(app.location, '/', reason: '自己藏 is for 大');
+    expect(app.location, '/', reason: '誰換位置了 is for 中 and 大');
     await app.end();
   });
 

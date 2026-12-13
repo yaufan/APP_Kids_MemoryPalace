@@ -92,7 +92,48 @@ class Player {
     await until({Phase.card, Phase.end}, ms: 20000);
   }
 
-  /// 自己藏: picks each thing and puts it in a free place.
+  /// 少了什麼？ and 誰換位置了？ after the lights come back on: the picture of the thing gone (and at
+  /// 大 where it was), or the two that changed places. [mistakes]: a miss first.
+  Future<void> findWhole({bool mistakes = false, Future<void> Function()? midway}) async {
+    final r = state.round;
+    await until({Phase.hunt});
+    for (var t = 0; t < 8000 && state.whole == null; t += 300) {
+      await wait(300);
+    }
+    await wait(800);
+    if (r.mode == Mode.missing) {
+      final gone = r.placements[r.gone!];
+      if (mistakes) {
+        final wrong = r.choices.single.firstWhere((t) => t.id != gone.thing.id);
+        await tap(key('card-${wrong.id}'));
+        await wait(2200);
+      }
+      await tap(key('card-${gone.thing.id}'));
+      await wait(2600);
+      if (midway != null) await midway();
+      if (state.whole?.needPlace ?? false) {
+        await tap(key('spot-${gone.spot.slot}'));
+        await wait(2400);
+      }
+    } else {
+      final (a, b) = r.swapped!;
+      if (mistakes) {
+        final other = [for (var i = 0; i < r.placements.length; i++) if (i != a && i != b) r.placements[i].spot.slot].first;
+        for (final ms in [1600, 2200, 3800]) {
+          await tap(key('spot-$other'));
+          await wait(ms);
+        }
+      }
+      await tap(key('spot-${r.placements[a].spot.slot}'));
+      await wait(2200);
+      if (midway != null) await midway();
+      await tap(key('spot-${r.placements[b].spot.slot}'));
+      await wait(2400);
+    }
+    await until({Phase.card, Phase.end}, ms: 20000);
+  }
+
+  /// 明天還記得嗎？: picks each thing and puts it in a free place.
   Future<void> hide({Future<void> Function()? midway}) async {
     final sh = state.self!;
     await wait(1200);
@@ -114,6 +155,10 @@ class Player {
       return;
     }
     await watch(midway: hiding);
+    if (state.round.mode.whole) {
+      await findWhole(mistakes: mistakes, midway: finding);
+      return;
+    }
     await findAll(mistakes: mistakes, midway: finding);
   }
 
@@ -123,11 +168,14 @@ class Player {
       final s = tester.state<AskScreenState>(find.byType(AskScreen));
       final h = s.current;
       if (h == null) break;
+      // 小小 picks one of two pictures; 中 and 大 touch the place in the room.
+      final cards = s.choices.isNotEmpty;
+      final right = cards ? 'pick-${h.slot}' : 'spot-${h.slot}';
       if (mistakes) {
-        await tap(key('spot-${(h.slot + 1) % 4}'));
-        await wait(1500);
+        await tap(key(cards ? 'pick-${s.choices.firstWhere((p) => p != h.slot)}' : 'spot-${(h.slot + 1) % 4}'));
+        await wait(1800);
       }
-      await tap(key('spot-${h.slot}'));
+      await tap(key(right));
       await wait(3000);
     }
   }
