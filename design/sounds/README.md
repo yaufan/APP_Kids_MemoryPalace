@@ -56,3 +56,6 @@ files. There is no error sound: a miss is a soft knock on the door (docs/design.
 | `brr.wav` | shivering in the fridge, on the ice |
 | `splash.wav` | a bath in the rice cooker, the tub, the pool |
 | `dance.wav` | dancing |
+| `lights_on.wav` | 少了什麼？, 誰換位置了？: the lights come back on (0.2) |
+| `swap.wav` | 誰換位置了？: two things trade places, and go back (0.2) |
+| `hello_again.wav` | 明天還記得嗎？: 「又見面了！」 (0.2) |

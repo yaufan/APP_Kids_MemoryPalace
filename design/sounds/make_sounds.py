@@ -565,12 +565,35 @@ def m_rest():
     return loop(24 * b, parts, peak=.38)
 
 
+
+# ---- 0.2 (each with its own seed, so the sounds above stay the same)
+def s_lights_on():
+    """少了什麼？, 誰換位置了？: the lights come back on: a soft slide up and a little 「叮」."""
+    t = t_of(.7)
+    f = 420 * np.exp(t * 1.6)
+    x = np.sin(2 * np.pi * np.cumsum(f) / SR) * np.sin(np.pi * t / .7) ** 1.5
+    air = lowpass(noise(len(t), "lights_on"), 1200) * np.sin(np.pi * t / .7) ** 2 * .2
+    return norm(place(.9, [(0, .55 * x + air), (.42, .6 * bell(NOTE["G6"], .45, bright=.4))]), .38)
+
+
+def s_swap():
+    """誰換位置了？: two things trade places: 「咻、咻」, one going up, one coming down."""
+    return norm(place(.6, [(0, chirp(700, 1300, .16, "swap1")), (.2, chirp(1300, 700, .16, "swap2"))]), .34)
+
+
+def s_hello_again():
+    """明天還記得嗎？: 「又見面了！」, a sunny little morning tune."""
+    notes = [("G5", 0), ("C6", .14), ("E6", .28), ("G6", .42)]
+    return norm(place(1.2, [(at, (.8 if i < 3 else 1) * kalimba(NOTE[n], .7)) for i, (n, at) in enumerate(notes)]), .5)
+
+
 SOUNDS = {
     "tap": s_tap, "place": s_place, "close": s_close, "open": s_open, "dim": s_dim, "crack": s_crack, "found": s_found, "chirp": s_chirp,
     "rustle": s_rustle, "huh": s_huh, "wobble": s_wobble, "whoosh": s_whoosh, "basket": s_basket, "done": s_done, "card": s_card, "night": s_night,
     "boing": s_boing, "quack": s_quack, "jingle": s_jingle, "pop": s_pop, "squeak": s_squeak, "clink": s_clink, "beep": s_beep,
     "crunch": s_crunch, "page": s_page, "swish": s_swish, "sparkle": s_sparkle, "wood": s_wood, "snore": s_snore, "brr": s_brr,
     "splash": s_splash, "dance": s_dance,
+    "lights_on": s_lights_on, "swap": s_swap, "hello_again": s_hello_again,
 }
 MUSIC = {"music_map": m_map, "music_rest": m_rest,
          **{f"music_{p}": (lambda p=p: tune(p)) for p in TUNES},
